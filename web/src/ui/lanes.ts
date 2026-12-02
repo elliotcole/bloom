@@ -45,9 +45,16 @@ const LANE_KEYS: LaneKey[] = ['notes', 'time', 'vel', 'chan', 'iv', 'fig', 'gate
 /** A second layer is in use: not every value 1 */
 const inUse = (xs: number[]) => xs.some(x => x !== 1);
 
-/** The lanes drawn: every list, and a second layer while it does something or is being worked on */
+/** A second layer that is off: a lone 1, which is as far as dropping values goes */
+const isOff = (xs: number[]) => xs.length === 1 && xs[0] === 1;
+
+/** The lanes drawn: every list, and a second layer while it does something, or while it is being worked on unless it is off */
 export function lanesOf(b: Bloom, mode: LaneMode): Lane[] {
-  return LANES.filter(L => !L.layer || mode === L.mode || inUse(b.getList(L.key as 'gate' | 'accent') as number[]));
+  return LANES.filter(L => {
+    if (!L.layer) return true;
+    const xs = b.getList(L.key as 'gate' | 'accent') as number[];
+    return inUse(xs) || (mode === L.mode && !isOff(xs));
+  });
 }
 
 /** A ratio as the layers write it: 1, 1.4, 0.6 */

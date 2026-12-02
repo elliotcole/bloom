@@ -17,9 +17,13 @@ describe('second layers in the views', () => {
     expect(lanes(b)).toEqual(['notes', 'time', 'gate', 'vel', 'accent', 'chan', 'iv', 'fig']);
   });
 
-  it('a lane while it is being worked on, even all 1s', () => {
-    expect(lanes(bloom(), 'accent')).toContain('accent');
-    expect(lanes(bloom(), 'gate')).toContain('gate');
+  it('a lane while it is being worked on, even all 1s, but not a lone 1 (off: as short as it goes)', () => {
+    const b = bloom();
+    expect(lanes(b, 'accent')).not.toContain('accent');
+    expect(lanes(b, 'gate')).not.toContain('gate');
+    b.accents = [1, 1]; b.gates = [1, 1];
+    expect(lanes(b, 'accent')).toContain('accent');
+    expect(lanes(b, 'gate')).toContain('gate');
   });
 
   it('the chits: each ratio, 1 without a colour', () => {
