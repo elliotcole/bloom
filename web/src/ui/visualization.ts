@@ -8,7 +8,7 @@ import { beatsToMs } from '../audio/scheduler';
 import { THEMES, getTheme } from './theme';
 import type { VizMode, ThemeId, Theme } from './theme';
 import { drawNotehead, drawSharp, drawFlat } from './glyphs';
-import { Lanes, LANES_HEIGHT } from './lanes';
+import { Lanes, LANES_HEIGHT, lanesHeight, lanesOf } from './lanes';
 import type { LaneMode, LaneKey } from './lanes';
 import { chitHuesOf, chitLabelsOf } from './lanes';
 import { needsFrame, viewMoving } from './redraw';
@@ -2521,7 +2521,9 @@ export class BloomVisualization {
     const frame = this._frameRect(canvasW, fullH);
     const W = frame.w;
     const laneRows = lanesOn ? (this._voiceTags ? 2 : 1) : 0;
-    const H = lanesOn ? Math.max(80, fullH - laneRows * LANES_HEIGHT) : frame.h;
+    // one voice: as tall as its lanes (a second layer in use adds one); two: room for every lane, so neither jumps
+    const laneH = this._voiceTags || !this.bloom ? LANES_HEIGHT : lanesHeight(lanesOf(this._lanesBloom ?? this.bloom, this._listMode).length);
+    const H = lanesOn ? Math.max(80, fullH - laneRows * laneH) : frame.h;
     const zoom = this._framed ? this._size : 1;
 
     const bloom = this.bloom ? inFlow(this.bloom) : null;
@@ -2708,7 +2710,7 @@ export class BloomVisualization {
     } else this._metAt = 0;
 
     if (lanesOn) {
-      this._drawLanes(ctx, this._voiceTags ? voiceLaneY(this._voiceTags[0], fullH) : fullH - LANES_HEIGHT, W, bloom, theme, this._voiceTags?.[0]);
+      this._drawLanes(ctx, this._voiceTags ? voiceLaneY(this._voiceTags[0], fullH) : fullH - laneH, W, bloom, theme, this._voiceTags?.[0]);
     } else if (this._strip && !this._clean) {
       this._drawListStrip(ctx, W, H, bloom, theme, this._strip);
     }
@@ -2838,7 +2840,7 @@ export class BloomVisualization {
     // a list of its own length phases against the notes
     const notes = bloom.notes.length;
     if (k !== 'notes' && n !== notes && notes > 0) {
-      const NAME: Record<LaneKey, string> = { notes: 'notes', time: 'times', vel: 'velocities', chan: 'chans', iv: 'intervals', fig: 'figures' };
+      const NAME: Record<LaneKey, string> = { notes: 'notes', time: 'times', vel: 'velocities', chan: 'chans', iv: 'intervals', fig: 'figures', gate: 'lengths', accent: 'accents' };
       ctx.fillStyle = theme.text;
       ctx.font = '10px ui-monospace, monospace';
       ctx.textBaseline = 'bottom';

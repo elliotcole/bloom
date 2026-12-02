@@ -1,6 +1,6 @@
 // Playback scheduler — uses performance.now() + Web MIDI timestamps (no Tone.js Transport)
 
-import { Bloom } from '../core/Bloom';
+import { Bloom, accented } from '../core/Bloom';
 import { applyTuning } from './tuningOut';
 import { after, every, HIDDEN_LOOKAHEAD_MS, pageHidden as hidden } from './clock';
 import type { IntervalVal, Sound } from '../core/Bloom';
@@ -472,7 +472,8 @@ export function startLooper(
         const N = b.notes.length;
         if (state.onCycleUpdate) {
           state.onCycleUpdate(
-            buildCycleSlice(b.velocities,    state.globalTick, N),
+            // the picture shows the velocities as they sound, the accents on them
+            buildCycleSlice(b.velocities,    state.globalTick, N).map((v, i) => accented(v, b.accents.length ? wrapAt(b.accents, state.globalTick + i) : 1)),
             buildCycleSlice(b.timeIntervals, state.globalTick, N),
             buildCycleSlice(b.chans,         state.globalTick, N),
             buildCycleSlice(b.intervals.length > 0 ? b.intervals : [0], state.globalTick, N),

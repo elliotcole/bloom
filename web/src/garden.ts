@@ -63,9 +63,12 @@ export class Garden {
   }
 
   /** Jump to a new empty slot at the end. */
-  jumpToEnd(): void {
-    this.cursor = this.slots.length;
-    this.slots.push(null);
+  /** An empty slot just after this one, and go to it (on an empty slot: stay; a stray ↵ never loses your place) */
+  newAfter(): boolean {
+    if (this.current === null) return false;
+    this.cursor++;
+    this.slots.splice(this.cursor, 0, null);
+    return true;
   }
 
   get index(): number {

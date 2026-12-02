@@ -8,7 +8,7 @@
 // meaning (PASS: playing, the garden, the display toggles, help, tab) or is
 // held with a hint, so home habits can't change the notes by accident.
 
-import type { Bloom, ListKey, ListVerb, PatternOp } from '../core/Bloom';
+import type { Bloom, LayerKey, ListKey, ListVerb, PatternOp } from '../core/Bloom';
 import type { Garden } from '../garden';
 import { formatIntervals } from '../lib/intervals';
 import { formatFigures } from '../lib/figures';
@@ -24,8 +24,12 @@ export const MODE_KEYS: Record<string, ListMode> = { p: 'pitch', t: 'time', v: '
 export const KEY_OF_MODE: Record<ListMode, string> = { pitch: 'p', time: 't', vel: 'v', chan: 'c', iv: '5', fig: 'b' };
 export const MODE_TAG: Record<ListMode, string> = { pitch: 'P', time: 'T', vel: 'V', chan: 'CH', iv: 'IV', fig: 'FIG' };
 export const MODE_NAME: Record<ListMode, string> = { pitch: 'pitch', time: 'time', vel: 'velocity', chan: 'channel', iv: 'intervals', fig: 'figures' };
-export const LIST_OF_MODE: Record<ListMode, ListKey> = { pitch: 'notes', time: 'time', vel: 'vel', chan: 'chan', iv: 'iv', fig: 'fig' };
+export const LIST_OF_MODE: Record<ListMode, Exclude<ListKey, LayerKey>> = { pitch: 'notes', time: 'time', vel: 'vel', chan: 'chan', iv: 'iv', fig: 'fig' };
 export const LIST_MODES = Object.values(MODE_KEYS);
+/** The second layers: V in velocity mode (or shift-V anywhere) the accents, T in time mode the lengths */
+export const LAYER_OF_MODE: Partial<Record<ListMode, LayerKey>> = { vel: 'accent', time: 'gate' };
+export const LAYER_NAME: Record<LayerKey, string> = { accent: 'accents', gate: 'lengths' };
+export const LAYER_TAG: Record<LayerKey, string> = { accent: 'ACC', gate: 'LEN' };
 
 export function own<T extends object>(obj: T, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
@@ -59,6 +63,8 @@ export interface ModeKey<C> {
   label: string;
   /** it keeps its home meaning here (the entry is the record that it does) */
   home?: true;
+  /** a list-mode key that works on a second layer too (one with `modes` doesn't, unless this says so) */
+  layer?: true;
   /** do it; false: not taken after all, home hears the key */
   act?: (c: C) => boolean | void;
 }
@@ -174,6 +180,10 @@ export interface ListCtx {
   leaving(): boolean;
   /** k in time mode: the rhythm picker; false when there's none to open */
   pickRhythm(): boolean;
+  /** on the mode's second layer (the accents, the lengths) */
+  onLayer: boolean;
+  /** V, T: to mode `m`'s second layer, or back from it */
+  layer(m: ListMode): void;
 }
 
 /** K in time mode: which palette it's on */
@@ -189,7 +199,7 @@ const tilt = (shift: boolean): ListModeKey => ({
   act: c => {
     if (c.m === 'fig') { c.status(`${c.tag} no figures version of tilt`); return; }
     const verb = shift ? 'tiltUp' : 'tiltDown';
-    c.b.shapeList(c.k, verb);
+    if (!c.b.shapeList(c.k, verb)) { c.status(`${c.tag} no ${c.name} version of tilt`); return; }
     c.say(TILT_LABELS[verb][c.m]);
   },
 });
@@ -252,7 +262,22 @@ export const LIST_MODE_KEYS: ListModeKey[] = [
   },
   { code: 'Escape', shift: false, name: 'esc', label: 'back home', act: c => { if (!c.leaving()) return false; c.leave(); c.status(`${c.name} mode off`); } },
   { code: 'Enter', name: '↵', label: 'type the list (shift: looped round to the notes)', act: c => c.type() },
+  {
+    key: 'V', label: 'the accents: a second velocity list, each velocity multiplied in turn, cycling on its own (V again: the velocities)', layer: true,
+    act: c => c.layer('vel'),
+  },
+  {
+    key: 'T', modes: ['time'], label: 'the lengths: a second time list, each note\'s length multiplied in turn, cycling on its own (T again: the times)', layer: true,
+    act: c => c.layer('time'),
+  },
   { key: 'T', label: 'tuning mode', home: true },
+  {
+    key: '*', modes: ['vel'], label: 'bake the accents into the velocities', layer: true,
+    act: c => {
+      if (!c.b.bakeAccents()) { c.status(`${c.tag} the accents are all 1: nothing to bake`); return; }
+      c.say(`accents baked: the velocities ${c.b.velocities.length} long, the accents back to 1`);
+    },
+  },
 
   // pitch keys that live at home too: scales, shear and gather, the intervals
   { key: ['k', 'K', 'j', 'J', 'e', 'E'], modes: ['pitch'], label: 'scales, shear and gather: as at home', home: true },

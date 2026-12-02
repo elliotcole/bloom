@@ -102,6 +102,17 @@ function ivDist(a: IntervalVal, b: IntervalVal): number {
   return d;
 }
 
+/** A velocity under an accent: a rest stays a rest, a note stays between 1 and 127 */
+export function accented(vel: number, accent: number): number {
+  if (vel <= 0 || accent === 1) return vel;
+  return Math.max(1, Math.min(127, Math.round(vel * accent)));
+}
+
+/** A second layer's values: ratios, 1 as it is */
+const LAYER_RANGE: Record<LayerKey, [number, number]> = { accent: [0.05, 4], gate: [0.05, 8] };
+const LAYER_CHOICES: Record<LayerKey, number[]> = { accent: [0.6, 0.8, 1, 1, 1, 1.25, 1.5], gate: [0.25, 0.5, 1, 1, 1.5, 2] };
+const ratio2 = (x: number) => Math.round(x * 100) / 100;
+
 function gcd(a: number, b: number): number {
   return b === 0 ? a : gcd(b, a % b);
 }
@@ -109,7 +120,9 @@ function gcd(a: number, b: number): number {
 // ─── Lists, patterns, verbs ───────────────────────────────────────────────────
 
 /** The parallel lists of a bloom: pitches, times, velocities, channels, intervals */
-export type ListKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig';
+export type ListKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig' | 'gate' | 'accent';
+/** The second layers: a list over another, cycling on its own (lengths over the times, accents over the velocities) */
+export type LayerKey = 'gate' | 'accent';
 
 /** Order and length patterns: identical on any list, or on whole notes */
 export type PatternOp =
@@ -293,6 +306,14 @@ export class Bloom {
    * changes nothing. Typed in time mode (↵, then tab: lengths).
    */
   gates: number[];
+  /**
+   * The accents: each note's velocity multiplied in turn (1 as it is, 1.4
+   * louder, 0.6 softer), cycling at its own length like the lengths list, so
+   * the emphasis moves round against the notes. A rest stays a rest; a note
+   * stays between 1 and 127. [1] changes nothing. Velocity mode's second
+   * layer (V there, or shift-V at home).
+   */
+  accents: number[];
   /** Percent of the note's velocity a figure plays at (a garden figure's loudest note) */
   figureVel: number;
   /** Percent of the note's velocity the notes the intervals add play at */
@@ -371,6 +392,7 @@ export class Bloom {
     this.figureTime = 'divide';
     this.figureDurs = [0.25];
     this.gates = [1];
+    this.accents = [1];
     this.figureVel = 100;
     this.intervalVel = Math.round(ADDED_NOTE_VELOCITY * 100);
   }
@@ -389,6 +411,7 @@ export class Bloom {
     b.figureTime = this.figureTime;
     b.figureDurs = [...this.figureDurs];
     b.gates = [...this.gates];
+    b.accents = [...this.accents];
     b.figureVel = this.figureVel;
     b.intervalVel = this.intervalVel;
     b.lowestPossibleNote = this.lowestPossibleNote;
@@ -455,6 +478,7 @@ export class Bloom {
     this.figureTime = b.figureTime;
     this.figureDurs = b.figureDurs;
     this.gates = b.gates?.length ? b.gates : [1];
+    this.accents = b.accents?.length ? b.accents : [1];
     this.figureVel = b.figureVel;
     this.intervalVel = b.intervalVel;
     this.lowestPossibleNote = b.lowestPossibleNote;
@@ -1721,6 +1745,8 @@ export class Bloom {
       case 'chan': return this.chans;
       case 'iv': return this.intervals;
       case 'fig': return this.figures;
+      case 'gate': return this.gates;
+      case 'accent': return this.accents;
     }
   }
 
@@ -1732,6 +1758,8 @@ export class Bloom {
       case 'chan': this.chans = arr as number[]; break;
       case 'iv': this.intervals = arr as IntervalVal[]; break;
       case 'fig': this.figures = arr as Figure[]; break;
+      case 'gate': this.gates = arr.length ? arr as number[] : [1]; break;
+      case 'accent': this.accents = arr.length ? arr as number[] : [1]; break;
     }
   }
 
@@ -1815,6 +1843,7 @@ export class Bloom {
    */
   shapeList(k: ListKey, verb: ListVerb, amount = 4): boolean {
     if (k === 'fig') return this.shapeFigures(verb);
+    if (k === 'gate' || k === 'accent') return this.shapeLayer(k, verb);
     if (verb === 'tiltDown' || verb === 'tiltUp') return this.tiltList(k, verb === 'tiltUp' ? 1 : -1);
     if (k === 'notes') return this.shapePitch(verb, amount);
     // only pitch has a key to leave; elsewhere N is n
@@ -1824,6 +1853,67 @@ export class Bloom {
     if (k === 'vel') return this.shapeVels(verb, amount);
     if (k === 'iv') return this.shapeIntervals(verb, amount);
     return this.shapeChans(verb, amount);
+  }
+
+  /**
+   * The verbs on a second layer (the lengths, the accents): ratios, worked
+   * out on their logarithms, so louder and softer, longer and shorter are
+   * alike, and 1 (as it is) is the middle. False when the verb has no meaning here.
+   */
+  private shapeLayer(k: LayerKey, verb: ListVerb): boolean {
+    const [lo, hi] = LAYER_RANGE[k];
+    const fit = (x: number) => ratio2(Math.max(lo, Math.min(hi, x)));
+    const list = this.getList(k) as number[];
+    const pal = [...new Set(list)].sort((a, b) => a - b);
+    const pick = (xs: number[]) => xs[Math.floor(Math.random() * xs.length)];
+    const each = (f: (x: number) => number) => { this.setList(k, list.map(x => fit(f(x)))); return true; };
+    const one = (v: number) => { const l = [...list]; l[Math.floor(Math.random() * l.length)] = fit(v); this.setList(k, l); return true; };
+    const step = (x: number, by: number) => {
+      const j = pal.indexOf(x) + by;
+      return j < 0 ? pal[0] / 1.25 ** -j : j >= pal.length ? pal[pal.length - 1] * 1.25 ** (j - pal.length + 1) : pal[j];
+    };
+    const commonest = () => {
+      const n = new Map<number, number>();
+      list.forEach(x => n.set(x, (n.get(x) ?? 0) + 1));
+      return [...n].sort((a, b) => b[1] - a[1])[0][0];
+    };
+    const mean = Math.exp(list.reduce((s, x) => s + Math.log(x), 0) / list.length);
+    switch (verb) {
+      case 'nudgeDown': return each(x => x / 1.1);
+      case 'nudgeUp': return each(x => x * 1.1);
+      case 'octaveDown': return each(x => x / 1.5);
+      case 'octaveUp': return each(x => x * 1.5);
+      case 'stepDown': return each(x => step(x, -1));
+      case 'stepUp': return each(x => step(x, 1));
+      case 'converge': return each(x => x ** 0.7);   // towards 1
+      case 'diverge': return each(x => x ** 1.4);
+      case 'invert': return each(x => 1 / x);
+      case 'invertMid': return each(x => (mean * mean) / x);
+      case 'unify': { const c = commonest(); return each(() => c); }
+      case 'sortUp': this.setList(k, [...list].sort((a, b) => a - b)); return true;
+      case 'sortDown': this.setList(k, [...list].sort((a, b) => b - a)); return true;
+      case 'dropLast': if (list.length < 2) return false; this.setList(k, list.slice(0, -1)); return true;
+      case 'addFromPalette': this.setList(k, [...list, pick(pal)]); return true;
+      case 'addRandom': this.setList(k, [...list, fit(pick(LAYER_CHOICES[k]))]); return true;
+      case 'mutate': return one(pick(pal));
+      case 'mutateWild': return one(pick(LAYER_CHOICES[k]));
+      case 'renew': case 'renewWild': return each(() => pick(LAYER_CHOICES[k]));
+      default: return false;
+    }
+  }
+
+  /**
+   * Write the accents into the velocities (and the accents go back to 1): the
+   * velocities played out until the two lists come out even. False when the
+   * accents change nothing.
+   */
+  bakeAccents(): boolean {
+    if (this.accents.every(a => a === 1)) return false;
+    const n = this.velocities.length, m = this.accents.length;
+    const length = Math.min((n * m) / gcd(n, m), bakeCap(n));
+    this.velocities = Array.from({ length }, (_, i) => accented(wrapAt(this.velocities, i), wrapAt(this.accents, i)));
+    this.accents = [1];
+    return true;
   }
 
   // Pitch verbs count in scale steps, so the scale is pitch's palette. Chords
@@ -2970,7 +3060,7 @@ export class Bloom {
   soundsAt(index: number, tick = index, legato = this.legato, sustain = this.sustain, rests = false): Sound[] {
     const noteVal = wrapAt(this.notes, index);
     const notes = Array.isArray(noteVal) ? flatNotes(noteVal as NoteArray) as number[] : [noteVal as number];
-    const vel = wrapAt(this.velocities, tick);
+    const vel = accented(wrapAt(this.velocities, tick), this.accents.length ? wrapAt(this.accents, tick) : 1);
     const time = wrapAt(this.timeIntervals, tick);
     const chan = wrapAt(this.chans, tick);
     const art = this.gates.length ? wrapAt(this.gates, tick) : 1;   // the lengths list, at its own place

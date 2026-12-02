@@ -10,18 +10,25 @@ import { chanHue, ink, mark } from './draw';
 import type { Theme } from './theme';
 import type { Shift } from '../audio/playhead';
 
-export type LaneKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig';
-export type LaneMode = 'pitch' | 'time' | 'vel' | 'chan' | 'iv' | 'fig' | null;
+export type LaneKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig' | 'gate' | 'accent';
+/** The list mode on, or the second layer it's on (the lengths, the accents) */
+export type LaneMode = 'pitch' | 'time' | 'vel' | 'chan' | 'iv' | 'fig' | 'gate' | 'accent' | null;
 
 const LANE_H = 24;
 const LABEL_W = 70;
 const TRACE_MS = 1400;
-export const LANES_HEIGHT = 6 * LANE_H + 10;
+/** The lanes' height with `rows` lanes */
+export const lanesHeight = (rows: number) => rows * LANE_H + 10;
+/** Every lane, the second layers too: two voices keep this much room, so their lanes don't jump */
+export const LANES_HEIGHT = lanesHeight(8);
 
-const LANES: { key: LaneKey; name: string; mode: LaneMode; freeze?: 'pitch' | 'time' | 'vel' | 'chan' | 'iv' }[] = [
+interface Lane { key: LaneKey; name: string; mode: LaneMode; freeze?: 'pitch' | 'time' | 'vel' | 'chan' | 'iv'; layer?: true }
+const LANES: Lane[] = [
   { key: 'notes', name: 'pitch', mode: 'pitch', freeze: 'pitch' },
   { key: 'time',  name: 'time',  mode: 'time', freeze: 'time' },
+  { key: 'gate',  name: 'len',   mode: 'gate', layer: true },
   { key: 'vel',   name: 'vel',   mode: 'vel',  freeze: 'vel' },
+  { key: 'accent', name: 'acc',  mode: 'accent', layer: true },
   { key: 'chan',  name: 'chan',  mode: 'chan', freeze: 'chan' },
   { key: 'iv',    name: 'int',   mode: 'iv',   freeze: 'iv' },
   { key: 'fig',   name: 'fig',   mode: 'fig' }
@@ -33,7 +40,18 @@ const FRACS: Record<string, string> = {
 };
 const fmtT = (t: number) => FRACS[String(Math.round(t * 1e4) / 1e4)] ?? t.toFixed(2);
 
-const LANE_KEYS: LaneKey[] = ['notes', 'time', 'vel', 'chan', 'iv', 'fig'];
+const LANE_KEYS: LaneKey[] = ['notes', 'time', 'vel', 'chan', 'iv', 'fig', 'gate', 'accent'];
+
+/** A second layer is in use: not every value 1 */
+const inUse = (xs: number[]) => xs.some(x => x !== 1);
+
+/** The lanes drawn: every list, and a second layer while it does something or is being worked on */
+export function lanesOf(b: Bloom, mode: LaneMode): Lane[] {
+  return LANES.filter(L => !L.layer || mode === L.mode || inUse(b.getList(L.key as 'gate' | 'accent') as number[]));
+}
+
+/** A ratio as the layers write it: 1, 1.4, 0.6 */
+const fmtR = (x: number) => String(Math.round(x * 100) / 100);
 
 /** What each cell of one lane says, as the lanes write it */
 export function chitLabelsOf(b: Bloom, k: LaneKey): string[] {
@@ -44,6 +62,8 @@ export function chitLabelsOf(b: Bloom, k: LaneKey): string[] {
     case 'chan': return b.chans.map(String);
     case 'iv': return b.intervals.map(s => stepName(s));
     case 'fig': return b.figures.map(f => (isFigure(f) ? formatFigure(f) : '.'));
+    case 'gate': return b.gates.map(fmtR);
+    case 'accent': return b.accents.map(fmtR);
   }
 }
 
@@ -80,6 +100,9 @@ export function chitHuesOf(b: Bloom, k: LaneKey): number[] {
     case 'chan': return b.chans.map(chanHue);
     case 'iv': return each(b.intervals, x => (Array.isArray(x) ? x : [x]).every(v => v === 0));
     case 'fig': return each(b.figures, x => !isFigure(x as never));
+    // the layers: 1 (as it is) no colour, the rest cool (short, soft) to warm (long, loud)
+    case 'gate': return ramp(b.gates, x => x === 1);
+    case 'accent': return ramp(b.accents, x => x === 1);
   }
 }
 
@@ -88,7 +111,7 @@ export function chitHues(b: Bloom): Record<LaneKey, number[]> {
   return Object.fromEntries(LANE_KEYS.map(k => [k, chitHuesOf(b, k)])) as Record<LaneKey, number[]>;
 }
 
-interface Snapshot { notes: string[]; time: number[]; vel: number[]; chan: number[]; iv: string[]; fig: string[] }
+interface Snapshot { notes: string[]; time: number[]; vel: number[]; chan: number[]; iv: string[]; fig: string[]; gate: number[]; accent: number[] }
 
 function snapshot(b: Bloom): Snapshot {
   return {
@@ -96,6 +119,7 @@ function snapshot(b: Bloom): Snapshot {
     time: [...b.timeIntervals], vel: [...b.velocities], chan: [...b.chans],
     iv: b.intervals.map(s => stepName(s)),
     fig: b.figures.map(formatFigure),
+    gate: [...b.gates], accent: [...b.accents],
   };
 }
 
@@ -118,6 +142,7 @@ export class Lanes {
     const changed = {
       notes: diff(prev.notes, now.notes), time: diff(prev.time, now.time),
       vel: diff(prev.vel, now.vel), chan: diff(prev.chan, now.chan), iv: diff(prev.iv, now.iv), fig: diff(prev.fig, now.fig),
+      gate: diff(prev.gate, now.gate), accent: diff(prev.accent, now.accent),
     };
     if (Object.values(changed).some(s => s.size)) {
       this.changed = changed;
@@ -143,12 +168,12 @@ export class Lanes {
 
     const len: Record<LaneKey, number> = {
       notes: n, time: b.timeIntervals.length, vel: b.velocities.length, chan: b.chans.length,
-      iv: b.intervals.length, fig: b.figures.length,
+      iv: b.intervals.length, fig: b.figures.length, gate: b.gates.length, accent: b.accents.length,
     };
-    const heat = {
+    const heat: Record<LaneKey, number[] | null> = {
       notes: null as number[] | null,
       time: b.breezeHeat('time'), vel: b.breezeHeat('vel'), chan: b.breezeHeat('chan'), iv: b.breezeHeat('iv'),
-      fig: null as number[] | null,
+      fig: null, gate: null, accent: null,
     };
     // pitch heat is per flat note; fold chords to their hottest tone
     const ph = b.breezeHeat('pitch');
@@ -179,19 +204,21 @@ export class Lanes {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = theme.bg;
     ctx.globalAlpha = 0.85;
-    ctx.fillRect(x0, y0, w, LANES_HEIGHT);
+    const lanes = lanesOf(b, mode);
+    const height = lanesHeight(lanes.length);
+    ctx.fillRect(x0, y0, w, height);
     ctx.globalAlpha = 1;
     // two voices: whose lanes these are, down the left edge
     if (voice) {
       ctx.fillStyle = ink(theme, 0.12);
-      ctx.fillRect(x0, y0 + 4, 12, LANES_HEIGHT - 8);
+      ctx.fillRect(x0, y0 + 4, 12, height - 8);
       ctx.fillStyle = ink(theme, 0.8);
       ctx.textAlign = 'center';
-      ctx.fillText(voice, x0 + 6, y0 + LANES_HEIGHT / 2);
+      ctx.fillText(voice, x0 + 6, y0 + height / 2);
     }
     const nameX = x0 + (voice ? 16 : 8);
 
-    LANES.forEach((L, r) => {
+    lanes.forEach((L, r) => {
       const top = y0 + 4 + r * LANE_H, mid = top + (LANE_H - 3) / 2;
       const active = mode === L.mode;
       const frozen = !!L.freeze && !!b.frozen[L.freeze];
@@ -205,7 +232,8 @@ export class Lanes {
       ctx.textAlign = 'left';
 
       const E = edges(L.key);
-      const cur = tick >= 0 ? (tick + (L.key === 'notes' ? 0 : shift?.[L.key] ?? 0)) % len[L.key] : -1;
+      // a layer is read at the running count itself (Bloom.soundsAt), never shifted
+      const cur = tick >= 0 ? (tick + (L.key === 'notes' || L.layer ? 0 : shift?.[L.key as keyof Shift] ?? 0)) % len[L.key] : -1;
       for (let li = 0; li < len[L.key]; li++) {
         const cx0 = X(E[li]) + 1, cx1 = X(E[li + 1]) - 1, cw = cx1 - cx0;
         if (cw <= 0) continue;
@@ -257,6 +285,10 @@ export class Lanes {
           const ivs = (Array.isArray(step) ? step : [step]).filter(x => x !== 0);
           ctx.fillStyle = ink(theme, ivs.length ? a : 0.3);
           ctx.fillText(stepName(step), tx, mid);
+        } else if (L.layer) {
+          const x = (b.getList(L.key as 'gate' | 'accent') as number[])[li];
+          ctx.fillStyle = ink(theme, x === 1 ? 0.3 : a);
+          ctx.fillText(fmtR(x), tx, mid);
         } else if (L.key === 'fig') {
           const f = b.figures[li];
           ctx.fillStyle = ink(theme, isFigure(f) ? a : 0.3);

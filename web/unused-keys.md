@@ -15,7 +15,7 @@ Ctrl and Cmd keys are excluded (reserved for browser/OS shortcuts).
 
 ## Shift keys
 
-- `P`  `Q`  `V`  `O`  `Y`  *(`T` is tuning mode; `L` is tilt up; `Z` trims, `"` repeats)*
+- `P`  `Q`  `O`  `Y`  *(`V` is the accents; `T` is tuning mode; `L` is tilt up; `Z` trims, `"` repeats)*
 - `_`  `%`  *(`#` `$` are breeze; `%` was semitones ↔ scale steps, now each interval names its own kind)*
 
 ## Option (alt) keys

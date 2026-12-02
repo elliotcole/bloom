@@ -65,6 +65,8 @@ export class Notice {
 /** A snapshot small enough to keep per key, and to compare */
 export interface Snap {
   notes: string; flat: number[]; time: number[]; vel: number[]; chan: number[]; intervals: string; figures: string;
+  /** the second layers: lengths and accents */
+  gates: string; accents: string;
   scaleName: string; scaleDegs: string; nNotes: number; pcs: number; nIv: number; ivMode: boolean;
   tuning: string; tuningName: string;
 }
@@ -74,6 +76,7 @@ export function snap(b: Bloom): Snap {
   return {
     notes: JSON.stringify(b.notes), flat: flatNotes(b.notes) as number[],
     time: [...b.timeIntervals], vel: [...b.velocities], chan: [...b.chans],
+    gates: b.gates.join(' '), accents: b.accents.join(' '),
     intervals: JSON.stringify(b.intervals), figures: JSON.stringify(b.figures), nNotes: b.notes.length, nIv: b.intervals.length,
     ivMode: b.intervalsDiatonic,
     pcs: new Set((flatNotes(b.notes) as number[]).map(m => ((Math.round(m) % 12) + 12) % 12)).size,
@@ -86,7 +89,7 @@ export function snap(b: Bloom): Snap {
 export function sameSnap(a: Snap, z: Snap): boolean {
   return a.notes === z.notes && a.intervals === z.intervals && a.figures === z.figures && a.ivMode === z.ivMode && a.scaleDegs === z.scaleDegs
     && a.time.join() === z.time.join() && a.vel.join() === z.vel.join() && a.chan.join() === z.chan.join()
-    && a.tuning === z.tuning;
+    && a.tuning === z.tuning && a.gates === z.gates && a.accents === z.accents;
 }
 
 const scaleText = (s: Snap) =>
@@ -131,5 +134,7 @@ export function describeChange(a: Snap, z: Snap): string {
     parts.push(same ? 'intervals reordered' : `${changed} intervals changed`);
   }
   if (a.figures !== z.figures) parts.push('figures changed');
+  if (a.accents !== z.accents) parts.push(`accents ${z.accents}`);
+  if (a.gates !== z.gates) parts.push(`lengths ${z.gates}`);
   return parts.slice(0, 3).join(' · ');
 }

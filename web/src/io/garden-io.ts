@@ -19,6 +19,7 @@ export interface BloomJSON {
   figureTime?: string;          // divide | insert | superimpose (absent: divide)
   figureDurs?: number[];
   gates?: number[];
+  accents?: number[];
   figureVel?: number;
   intervalVel?: number;
   lowestPossibleNote: number;
@@ -64,6 +65,7 @@ export function bloomToJSON(b: Bloom): BloomJSON {
     figureTime: b.figureTime,
     figureDurs: [...b.figureDurs],
     gates: [...b.gates],
+    accents: [...b.accents],
     figureVel: b.figureVel,
     intervalVel: b.intervalVel,
     lowestPossibleNote: b.lowestPossibleNote,
@@ -110,6 +112,7 @@ export function bloomFromJSON(json: BloomJSON): Bloom {
   else if (b.figures.some(f => typeof f === 'object' && f !== null && !Array.isArray(f)) && !b.figures.some(Array.isArray)) b.figureTime = 'superimpose';
   if (Array.isArray(json.figureDurs) && json.figureDurs.length && json.figureDurs.every(x => typeof x === 'number' && x > 0)) b.figureDurs = json.figureDurs;
   if (Array.isArray(json.gates) && json.gates.length && json.gates.every(x => typeof x === 'number' && x > 0)) b.gates = json.gates;
+  if (Array.isArray(json.accents) && json.accents.length && json.accents.every(x => typeof x === 'number' && x > 0)) b.accents = json.accents;
   if (typeof json.figureVel === 'number') b.figureVel = json.figureVel;
   if (typeof json.intervalVel === 'number') b.intervalVel = json.intervalVel;
   const num = (x: unknown, d: number) => (isNum(x) ? x : d);

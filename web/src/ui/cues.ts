@@ -11,6 +11,7 @@ export type CueMode = 'pitch' | 'time' | 'vel' | 'chan' | 'iv' | 'fig';
 
 export interface CueContext {
   mode: CueMode | null;
+  layer?: boolean;          // on the mode's second layer (velocity: the accents, time: the lengths)
   tuning: boolean;          // tuning mode (the pie)
   slices?: number;          // tuning mode: slices selected
   help?: boolean;           // the ? overlay is open
@@ -30,11 +31,17 @@ export interface CueContext {
 
 const MODE_CUES: Record<CueMode, string> = {
   pitch: '9 0 rotate · q snap to the scale · ( ) pivot · { merge · esc home',
-  time: '9 0 rotate · k K a duration palette or a rhythm cell · q quantize · { } merge / divide · ! @ double / half time · esc home',
-  vel: '9 0 rotate · y unify · q fewer levels · l L tilt · { merge · esc home',
+  time: '9 0 rotate · k K a duration palette or a rhythm cell · q quantize · { } merge / divide · ! @ double / half time · T lengths · esc home',
+  vel: '9 0 rotate · y unify · q fewer levels · l L tilt · { merge · V accents · esc home',
   chan: '9 0 rotate · y unify · q fewer channels · n N new (in use / any) · l L tilt · { merge · esc home',
   fig: '↵ type them (tab: divide insert superimpose · vel %) · n N new · ; : longer / shorter · a z add / drop · B clear · esc home',
   iv: '↵ type them: -P5/10 (tab: vel %) · 7 & sparser / denser · - = evener / uneven · ; : thicker / thinner · q into the scale · esc home',
+};
+
+/** On a second layer: a list of ratios over the list, cycling on its own */
+const LAYER_CUES: Partial<Record<CueMode, string>> = {
+  vel: 'accents: ↵ type them (1.4 louder, 0.6 softer) · 9 0 rotate: the emphasis moves · 1 2 softer / louder · - = flatter / sharper · * bake · V the velocities',
+  time: 'lengths: ↵ type them (0.3 short, 2 ringing on) · 9 0 rotate · 1 2 shorter / longer · - = evener / sharper · T the times',
 };
 
 const TUNING_CUE = 'l pick a tuning · 3 4 a comma · # $ breeze · click a slice · opt-k 1/1 there · esc home';
@@ -119,7 +126,7 @@ export function cueFor(c: CueContext, now = Date.now()): { text: string; tip: bo
   if (c.tuning) return { text: c.slices ? TUNING_CUE.replace('esc home', 'esc lets go of the slices (again: home)') : TUNING_CUE, tip: false };
   if (c.freezeMenu) return { text: FREEZE_CUE, tip: false };
   if (c.select) return { text: SELECT_CUE, tip: false };
-  if (c.mode) return { text: MODE_CUES[c.mode], tip: false };
+  if (c.mode) return { text: (c.layer && LAYER_CUES[c.mode]) || MODE_CUES[c.mode], tip: false };
   const s = situations(c);
   if (s.length) return { text: s.slice(0, 2).join('   ·   '), tip: false };
   const turn = Math.floor(now / TIP_EVERY_MS);

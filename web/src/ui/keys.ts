@@ -7,9 +7,9 @@ import {
   alterText, alterationsOf, breezeAlterations, clearAlterations, commaOf, isAltered, toggleAlterations, editable, oneOneOnto, rebase, rotateAlterations, stepAlterations,
 } from '../lib/tuning';
 import type { CommaId, Tuning } from '../lib/tuning';
-import type { ListKey, NoteEvent, IntervalVal, Holds } from '../core/Bloom';
+import type { LayerKey, ListKey, NoteEvent, IntervalVal, Holds } from '../core/Bloom';
 import {
-  MODE_KEYS, KEY_OF_MODE, MODE_TAG, MODE_NAME, LIST_OF_MODE, LIST_VERBS, LIST_MODE_KEYS, TUNING_KEYS, TUNING_HINT,
+  MODE_KEYS, KEY_OF_MODE, MODE_TAG, MODE_NAME, LIST_OF_MODE, LAYER_OF_MODE, LAYER_NAME, LAYER_TAG, LIST_VERBS, LIST_MODE_KEYS, TUNING_KEYS, TUNING_HINT,
   FREEZE_ITEMS, FREEZE_KEYS, findModeKey, passesHome, own,
 } from './modeKeys';
 import type { ListMode, ListCtx, TuningCtx, FreezeCtx, FreezeItem, SelectCtx } from './modeKeys';
@@ -473,6 +473,7 @@ export function createKeyHandler(state: KeyHandlerState) {
   function worksOnSelection(e: KeyboardEvent): boolean {
     if (e.metaKey || e.ctrlKey || _freezeMenu || keyChar(e) === 'F') return false;
     if (_selectMode || (!e.altKey && keyChar(e) === 'r')) return false;   // select mode changes the selection, never the notes
+    if (_mode && _layer) return false;   // a second layer cycles on its own: it has no events to select
     if (state.tuningView?.isOpen()) return false;   // tuning: the whole bloom's
     if (!e.altKey && own(MODE_KEYS, keyChar(e))) return false;
     // in a list mode other than pitch, a key that changes the list's length works on the whole list:
@@ -856,19 +857,35 @@ export function createKeyHandler(state: KeyHandlerState) {
   // view and push/pop pass through. Never persisted — always starts at home.
   let _mode: ListMode | null = null;
 
-  function setListMode(m: ListMode | null) {
+  /** On the mode's second layer: the accents (velocity mode), the lengths (time mode) */
+  let _layer = false;
+
+  /** V, T: to mode m's second layer, or (on it already) back to the list */
+  function toLayer(m: ListMode) {
+    const lk = LAYER_OF_MODE[m];
+    if (!lk) return;
+    const on = !(_mode === m && _layer);
+    setListMode(m, on);
+    const list = state.bloom.getList(lk) as number[];
+    status(on ? `${LAYER_NAME[lk]}: ${list.join(' ')} · the ${MODE_NAME[m]} keys work on them · ${KEY_OF_MODE[m].toUpperCase()} back to the ${m === 'vel' ? 'velocities' : 'times'}`
+      : `${MODE_NAME[m]} mode`);
+  }
+
+  function setListMode(m: ListMode | null, layer = false) {
     _mode = m;
-    state.viz?.setListStrip(m ? LIST_OF_MODE[m] : null);   // the list as chits along the bottom
-    state.viz?.setListMode(m);
+    _layer = !!(m && layer && LAYER_OF_MODE[m]);
+    const lk = m && _layer ? LAYER_OF_MODE[m] : undefined;
+    state.viz?.setListStrip(m ? lk ?? LIST_OF_MODE[m] : null);   // the list (or its second layer) as chits along the bottom
+    state.viz?.setListMode(lk ?? m);
     document.body.classList.toggle('list-mode', m !== null);   // swaps the help overlay view
     if (m) document.body.dataset.listMode = m; else delete document.body.dataset.listMode;   // and its own lines
     const badge = document.getElementById('list-mode-badge');
     if (badge) {
-      badge.textContent = m ? MODE_TAG[m] : '';
+      badge.textContent = m ? (lk ? `${MODE_TAG[m]}·${LAYER_TAG[lk]}` : MODE_TAG[m]) : '';
       badge.classList.toggle('active', m !== null);
     }
     const name = document.getElementById('hf-list-mode-name');
-    if (name) name.textContent = m ? MODE_NAME[m] : '';
+    if (name) name.textContent = m ? (lk ? `${MODE_NAME[m]}: ${LAYER_NAME[lk]}` : MODE_NAME[m]) : '';
   }
 
   // ─── Select mode ────────────────────────────────────────────────────────────
@@ -1122,6 +1139,24 @@ export function createKeyHandler(state: KeyHandlerState) {
   }
 
   /** ↵ in a list mode: the list as text to type over (shift-↵: what was typed, round and round, as long as the notes) */
+  /** ↵ on a second layer: type it (shift: looped round to the notes) */
+  function typeTheLayer(lk: LayerKey, tag: string): boolean {
+    if (!state.typeList) return false;
+    const b = state.bloom;
+    state.typeList(`${LAYER_NAME[lk]}:`, (b.getList(lk) as number[]).join(' '), (text, complete) => {
+      const r = parseFloatList(text);
+      if (r.error) return r.error;
+      if (!r.values.length || r.values.some(x => !(x > 0))) return `${LAYER_NAME[lk]} are ratios above 0: 1 as it is${lk === 'accent' ? ', 1.4 louder, 0.6 softer' : ', 2 longer, 0.3 shorter'}`;
+      const want = b.notes.length;
+      b.setList(lk, complete && want ? Array.from({ length: want }, (_, i) => r.values[i % r.values.length]) : r.values);
+      const msg = `${tag} typed${complete ? ', looped to the notes' : ''}: ${(b.getList(lk) as number[]).join(' ')}`;
+      status(msg);
+      refresh(msg, false);
+      return null;
+    });
+    return true;
+  }
+
   function typeTheList(m: ListMode, tag: string): boolean {
     if (!state.typeList) return false;
     // with events selected or pinned, what's typed is a sublist for the free ones; but with only
@@ -1172,19 +1207,22 @@ export function createKeyHandler(state: KeyHandlerState) {
   /** What a list-mode key's action can reach (modeKeys.ts ListCtx) */
   function listCtx(e: KeyboardEvent, ch: string, m: ListMode): ListCtx {
     const b = state.bloom;
-    const tag = `[${MODE_TAG[m].toLowerCase()}]`;
+    const lk = _layer ? LAYER_OF_MODE[m] : undefined;
+    const k = lk ?? LIST_OF_MODE[m];
+    const name = lk ? LAYER_NAME[lk] : MODE_NAME[m];
+    const tag = `[${(lk ? LAYER_TAG[lk] : MODE_TAG[m]).toLowerCase()}]`;
     const say = (msg: string) => { status(`${tag} ${msg}`); refresh(`${tag} ${msg}`); };
     return {
-      e, ch, m, k: LIST_OF_MODE[m], tag, name: MODE_NAME[m], b, g: state.garden,
+      e, ch, m, k, tag, name, b, g: state.garden, onLayer: !!lk, layer: toLayer,
       status, say,
       apply: (msg, fn) => { status(`${tag} ${msg}`); fn(); refresh(`${tag} ${msg}`); },
       askCount: (label, last, act, max, min) => askCount(e, label, last, act, max, min),
       askBeats: (label, now, act) => askBeats(e, label, now, act),
       memo: _memo,
       other: () => (_voices ? { bloom: _voices.other.bloom, name: otherName() } : null),
-      pattern: again => patternKey(e, LIST_OF_MODE[m], again, `the ${MODE_NAME[m]} list`, `${tag} `),
-      type: () => typeTheList(m, tag),
-      text: () => listAsText(state.bloom, m).text,
+      pattern: again => patternKey(e, k, again, `the ${name} list`, `${tag} `),
+      type: () => (lk ? typeTheLayer(lk, tag) : typeTheList(m, tag)),
+      text: () => (lk ? (state.bloom.getList(lk) as number[]).join(' ') : listAsText(state.bloom, m).text),
       leave: () => setListMode(null),
       leaving: escLeavesMode,
       pickRhythm: () => { if (!state.pickRhythm) return false; state.pickRhythm(); return true; },
@@ -1199,6 +1237,10 @@ export function createKeyHandler(state: KeyHandlerState) {
   function onListKey(e: KeyboardEvent, m: ListMode): boolean {
     const ch = keyChar(e);
     const key = findModeKey(LIST_MODE_KEYS, e, ch, m);
+    if (key && _layer && key.modes && !key.layer) {   // a key for the list itself, not its second layer
+      status(`${listCtx(e, ch, m).tag} not on the ${LAYER_NAME[LAYER_OF_MODE[m]!]}: ${KEY_OF_MODE[m].toUpperCase()} goes back to the ${m === 'vel' ? 'velocities' : 'times'}`);
+      return true;
+    }
     if (key) return !key.home && key.act!(listCtx(e, ch, m)) !== false;
     if (e.altKey) return false;   // all other opt combos keep their home meaning
     if (passesHome(e, ch) || e.code === 'Escape') return false;   // shift-esc (esc itself leaves the mode) inverts at home
@@ -1210,13 +1252,13 @@ export function createKeyHandler(state: KeyHandlerState) {
       if ('pattern' in action) c.apply(label, () => c.b.patternList(c.k, action.pattern));
       // intervals and figures say what they now are
       else if (c.b.shapeList(c.k, action.verb)) c.say(m === 'iv' || m === 'fig' ? `${label}: ${c.text()}` : label);
-      else status(`${c.tag} no ${MODE_NAME[m]} version of ${label}`);
+      else status(`${c.tag} no ${c.name} version of ${label}`);
       return true;
     }
 
     // Everything else is consumed with a hint, so home-mode muscle memory
     // can't accidentally change the notes while sculpting one list
-    status(`${c.tag} no ${MODE_NAME[m]} version — ${KEY_OF_MODE[m]} or esc goes home`);
+    status(`${c.tag} no ${c.name} version — ${KEY_OF_MODE[m]} or esc goes home`);
     return true;
   }
 
@@ -1345,6 +1387,7 @@ export function createKeyHandler(state: KeyHandlerState) {
       e, ch, shift: e.shiftKey, alt: e.altKey, b: state.bloom, g: state.garden, state, onScreen: () => _onScreen,
       cameFrom: slot => { _onScreenRestored = true; _onScreen = { slot, same: false }; },
       peek: () => { _peek = true; showPeek(); },
+      toLayer,
       status, refresh, play,
       verb: (label, fn, said = label) => { status(label); fn(); refresh(said); },
       withSlot: (label, fn, said = label) => {
@@ -1609,7 +1652,7 @@ export function createKeyHandler(state: KeyHandlerState) {
   function cueContext(): CueContext {
     const b = state.bloom;
     return {
-      mode: _mode, tuning: !!state.tuningView?.isOpen(), freezeMenu: _freezeMenu, select: _selectMode,
+      mode: _mode, layer: _layer, tuning: !!state.tuningView?.isOpen(), freezeMenu: _freezeMenu, select: _selectMode,
       help: helpOpen(), slices: state.tuningView?.isOpen() ? state.tuningView.picked().length : 0,
       selection: _selection.length, pins: _pinned.size,
       ragaMoves: b.sounding() !== b, intervals: b.hasIntervals(), figures: b.hasFigures(), held: isHeld(),

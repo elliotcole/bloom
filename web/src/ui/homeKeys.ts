@@ -48,6 +48,8 @@ export interface HomeCtx {
   cameFrom(slot: Bloom): void;
   /** opt-space: show the garden slot at the cursor in place of the bloom, silently */
   peek(): void;
+  /** shift-V: velocity mode, on its second layer (the accents) */
+  toLayer(m: 'vel'): void;
   state: KeyHandlerState;
   status(msg: string): void;
   refresh(msg?: string, hold?: boolean): void;
@@ -386,6 +388,7 @@ export const HOME_KEYS: HomeKey[] = [
 
   // ─── Playback ──────────────────────────────────────────────────────────────
   { code: 'Space', shift: false, whole: true, label: 'play', act: c => c.play(c.b, 'play') },
+  { key: 'V', whole: true, label: 'the accents: velocity mode on its second layer, each velocity multiplied in turn, cycling on its own', act: c => c.toLayer('vel') },
   {
     code: 'Space', alt: true, shift: false, whole: true,
     label: 'peek at the garden slot: see it, silently, while the loop plays on (← → through the garden, ↑ lifts, esc or opt-space back)',
@@ -518,7 +521,15 @@ export const HOME_KEYS: HomeKey[] = [
       else c.refresh(`[${c.g.index}]`);
     },
   },
-  { code: 'Enter', whole: true, label: 'a new slot at the end', act: c => { c.g.jumpToEnd(); c.status(`new entry [${c.g.index}]`); } },
+  {
+    code: 'Enter', whole: true, label: 'a new empty slot after this one',
+    act: c => {
+      if (!c.g.newAfter()) { c.status(`[${c.g.index}] is empty already`); return; }
+      c.state.gardenViz?.animateSlide('right');
+      c.status(`new slot [${c.g.index}]`);
+      c.refresh(`new slot [${c.g.index}]`);
+    },
+  },
   { code: ['Backspace', 'Delete'], alt: true, whole: true, name: 'opt-del', label: 'delete the slot', act: c => { c.g.clear(); c.refresh(`deleted [${c.g.index}]`); } },
   {
     code: ['Backspace', 'Delete'], alt: false, whole: true, name: 'del', label: 'delete the selected events',

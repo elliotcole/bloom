@@ -135,3 +135,21 @@ describe('↑ lifts', () => {
     expect(live.notes).toEqual([62, 65, 69]);
   });
 });
+
+describe('↵ in the garden', () => {
+  it('makes an empty slot just after this one and goes there; on an empty slot it stays', async () => {
+    const { Bloom } = await import('../../core/Bloom');
+    const { Garden } = await import('../../garden');
+    const g = new Garden();
+    const a = new Bloom([60]), b = new Bloom([62]);
+    g.save(a); g.slots.push(b.snapshot());
+    const enter = HOME_KEYS.find(k => matches(k, press('Enter', 'Enter'), 'Enter'))!;
+    const ctx = { g, state: {}, status: () => {}, refresh: () => {} };
+    enter.act(ctx as never);
+    expect(g.cursor).toBe(1);
+    expect(g.slots.map(s => s?.notes[0] ?? null)).toEqual([60, null, 62]);
+    enter.act(ctx as never);   // a stray second ↵
+    expect(g.cursor).toBe(1);
+    expect(g.slots.length).toBe(3);
+  });
+});

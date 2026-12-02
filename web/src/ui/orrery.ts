@@ -16,10 +16,15 @@ import { chanHue, ink as themeInk, pc } from './draw';
 import type { Theme } from './theme';
 import type { Shift } from '../audio/playhead';
 
-export type RingKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig';
+export type RingKey = 'notes' | 'time' | 'vel' | 'chan' | 'iv' | 'fig' | 'gate' | 'accent';
 export interface Ring { key: RingKey; name: string; len: number }
 
-/** The rings in use, outermost first: pitch, time, dynamics, channels, then intervals and figures when the bloom has them */
+/** Where a ring's list is from the running count: a loop that kept its place through edits shifts it; the notes and the second layers never are */
+export function ringShift(key: RingKey, shift?: Shift): number {
+  return key === 'notes' || key === 'gate' || key === 'accent' ? 0 : shift?.[key] ?? 0;
+}
+
+/** The rings in use, outermost first: pitch, time, dynamics, channels, then intervals and figures when the bloom has them, and the second layers (lengths, accents) while they do something */
 export function rings(b: Bloom): Ring[] {
   const out: Ring[] = [
     { key: 'notes', name: 'pitch', len: b.notes.length },
@@ -29,10 +34,12 @@ export function rings(b: Bloom): Ring[] {
   ];
   if (b.hasIntervals()) out.push({ key: 'iv', name: 'int', len: b.intervals.length });
   if (b.hasFigures()) out.push({ key: 'fig', name: 'fig', len: b.figures.length });
+  if (b.gates.some(x => x !== 1)) out.push({ key: 'gate', name: 'len', len: b.gates.length });
+  if (b.accents.some(x => x !== 1)) out.push({ key: 'accent', name: 'acc', len: b.accents.length });
   return out.filter(r => r.len > 0);
 }
 
-const TAG: Record<RingKey, string> = { notes: 'p', time: 't', vel: 'v', chan: 'c', iv: 'int', fig: 'fig' };
+const TAG: Record<RingKey, string> = { notes: 'p', time: 't', vel: 'v', chan: 'c', iv: 'int', fig: 'fig', gate: 'len', accent: 'acc' };
 
 /**
  * The lists' lengths, when they differ: "p5 t4 v6 ↻60", each list cycling at
@@ -43,7 +50,6 @@ const TAG: Record<RingKey, string> = { notes: 'p', time: 't', vel: 'v', chan: 'c
 export function lengthsText(b: Bloom): string {
   const n = b.notes.length;
   const R: { tag: string; len: number }[] = rings(b).filter(r => r.key === 'notes' || r.len > 1).map(r => ({ tag: TAG[r.key], len: r.len }));
-  if (b.gates.length > 1) R.push({ tag: 'len', len: b.gates.length });   // the lengths list (an experiment) phases too
   if (!n || R.every(r => r.len === n)) return '';
   return `${R.map(r => `${r.tag}${r.len}`).join(' ')} ↻${lcm(R.map(r => r.len))}`;
 }
@@ -141,7 +147,8 @@ export function drawOrreryAt(
     const L = ring.len;
     const cell = (Math.PI * 2) / L;
     const g = Math.min(0.03, cell * 0.2);   // the gap between cells
-    const rt = tick + (ring.key === 'notes' ? 0 : shift?.[ring.key] ?? 0);   // this ring's own place
+    // this ring's own place (a second layer is read at the count itself, never shifted)
+    const rt = tick + ringShift(ring.key, shift);
     const cur = playing ? rt % L : -1;
 
     // the ring's faint track, and its name at the top
@@ -206,6 +213,14 @@ export function drawOrreryAt(
           const step = b.intervals[i];
           const has = (Array.isArray(step) ? step : [step]).some(x => x !== 0);
           arc(ctx, cx, cy, rm, a0, a1, has ? w * 0.6 : 1, ink(has ? base : 0.12));
+          break;
+        }
+        case 'gate': case 'accent': {
+          // a second layer: as thick as its ratio against the largest, 1 faint
+          const xs = ring.key === 'gate' ? b.gates : b.accents;
+          const x = xs[i], top = Math.max(...xs);
+          arc(ctx, cx, cy, rm, a0, a1, w, ink(0.06));
+          arc(ctx, cx, cy, rm, a0, a1, Math.max(1, w * Math.min(1, x / top)), ink(x === 1 ? 0.15 : base));
           break;
         }
         case 'fig': {
