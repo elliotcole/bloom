@@ -7,6 +7,7 @@
 // every other list carries a shift from the tick, applied by playedView.
 
 import type { Bloom } from '../core/Bloom';
+import { rotateWild } from '../core/wild';
 
 export type ShiftKey = 'vel' | 'time' | 'chan' | 'iv' | 'fig';
 export type Shift = Record<ShiftKey, number>;
@@ -80,6 +81,15 @@ export function playedView(b: Bloom, shift: Shift): Bloom {
       },
       set: (v: unknown[]) => { (b as unknown as Record<string, unknown>)[f] = v; },
     });
+  }
+  // the wildcards turn with their lists
+  if (b.wild && (b.wild.vel || b.wild.chan)) {
+    const wild = b.wildCopy();
+    for (const k of ['vel', 'chan'] as const) {
+      const wl = wild[k], n = (b[FIELD[k]] as unknown[]).length;
+      if (wl && shift[k] && n) wild[k] = rotateWild(wl, mod(shift[k], n));
+    }
+    Object.defineProperty(view, 'wild', { value: wild, writable: true, enumerable: true });
   }
   return view;
 }

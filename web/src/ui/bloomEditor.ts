@@ -25,7 +25,7 @@ function midiFromName(s: string): number | null {
   return midi >= 0 && midi <= 127 ? midi : null;
 }
 
-function parseNoteScalar(s: string): number | null {
+export function parseNoteScalar(s: string): number | null {
   // Integer first
   if (/^-?\d+$/.test(s)) {
     const v = parseInt(s, 10);
@@ -34,7 +34,7 @@ function parseNoteScalar(s: string): number | null {
   return midiFromName(s);
 }
 
-function parseNoteToken(s: string): NoteVal | null {
+export function parseNoteToken(s: string): NoteVal | null {
   s = s.trim();
   if (s.startsWith('[')) {
     if (!s.endsWith(']')) return null;
@@ -52,7 +52,7 @@ function parseNoteToken(s: string): NoteVal | null {
 }
 
 /** Tokenize notes text, keeping [...] chord groups together */
-function tokenizeNotes(text: string): string[] {
+export function tokenizeNotes(text: string): string[] {
   const tokens: string[] = [];
   let cur = '';
   let depth = 0;

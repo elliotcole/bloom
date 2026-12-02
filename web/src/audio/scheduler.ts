@@ -11,6 +11,7 @@ import { wrapAt } from '../lib/arrays';
 import { pictureLag } from './lag';
 import { timebase } from './clockSync';
 import { follow, playedView, seenOf, NO_SHIFT } from './playhead';
+import { reseedWild } from '../core/wild';
 import type { Place, Shift, ShiftKey } from './playhead';
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -145,6 +146,7 @@ export function playOnce(
   tick = 0,
 ): () => void {
   applyTuning(bloom);   // each bloom sounds in its own tuning, garden slots included
+  reseedWild();   // each playing picks its wildcards afresh
   const view = bloom.sounding(tick);   // a raga's notes as they sound
   const now = performance.now() + 5;
   let cursor = 0; // ms offset from now
@@ -413,6 +415,7 @@ export function startLooper(
   stopLooper();
 
   if (bloom.notes.length === 0) return;
+  reseedWild();   // each loop picks its wildcards afresh (and each pass, by its ticks)
 
   const state: LoopState = {
     bloom,
@@ -473,9 +476,10 @@ export function startLooper(
         if (state.onCycleUpdate) {
           state.onCycleUpdate(
             // the picture shows the velocities as they sound, the accents on them
-            buildCycleSlice(b.velocities,    state.globalTick, N).map((v, i) => accented(v, b.accents.length ? wrapAt(b.accents, state.globalTick + i) : 1)),
+            // (and the wildcards as picked)
+            Array.from({ length: N }, (_, i) => accented(b.valueAt('vel', state.globalTick + i), b.accents.length ? b.valueAt('accent', state.globalTick + i) : 1)),
             buildCycleSlice(b.timeIntervals, state.globalTick, N),
-            buildCycleSlice(b.chans,         state.globalTick, N),
+            Array.from({ length: N }, (_, i) => b.valueAt('chan', state.globalTick + i)),
             buildCycleSlice(b.intervals.length > 0 ? b.intervals : [0], state.globalTick, N),
             buildCycleSlice(b.figures.length > 0 ? b.figures : [0 as Figure], state.globalTick, N),
           );

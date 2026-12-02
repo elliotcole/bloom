@@ -22,7 +22,10 @@ import { formatIntervals, parseIntervals } from '../lib/intervals';
 import { formatFigures, parseFigures, FIGURE_TIMES } from '../lib/figures';
 import type { FigureTime, Figure } from '../lib/figures';
 import type { TyperField } from './listTyper';
-import { formatNoteVal, parseFloatList, parseIntList, parseNoteList } from './bloomEditor';
+import { formatNoteVal, parseFloatList, parseNoteScalar, parseNoteToken, tokenizeNotes } from './bloomEditor';
+import { readWild, wildText } from '../core/wild';
+import type { WildKey } from '../core/wild';
+import { spellOctave } from '../lib/numbers';
 import { playOnce, isLooping, updateLooper, isPulsing, updatePulsar, isGardenLooping, isGardenPulsing, beatsToMs, parkLooper, unparkLooper, setParkedBloom, isParkedLooping, stopParked, startParkedInStep, nextMeeting, } from '../audio/scheduler';
 import type { VizMode } from './theme';
 import { findHome, isModifierKey, isViewKey, keyChar } from './homeKeys';
@@ -55,24 +58,62 @@ interface HistoryEntry { bloom: Bloom; pins: number[]; holds: Holds; garden?: Ga
 
 // ─── App state ────────────────────────────────────────────────────────────────
 
+const words = (t: string) => t.trim().split(/\s+/).filter(Boolean);
+/** A whole number from lo to hi, or null */
+const intIn = (lo: number, hi: number) => (t: string) => (/^\d+$/.test(t) && +t >= lo && +t <= hi ? +t : null);
+const oneInt = (lo: number, hi: number, label: string) => (t: string) => intIn(lo, hi)(t) ?? `${label}: "${t}" isn't a whole number ${lo}–${hi}, a range (30-60) or *`;
+/** An accent: a ratio above 0, up to 4 */
+const ratioIn = (t: string) => { const v = Number(t); return /^[\d.]+$/.test(t) && v > 0 && v <= 4 ? v : null; };
+
+/** The accents as text, wildcards as typed, and how to set them from text */
+export function accentsAsText(b: Bloom): { text: string; set: (text: string) => string | null } {
+  return {
+    text: wildText(b.accents, b.wildOf('accent'), String),
+    set: t => {
+      const r = readWild('accent', words(t), x => ratioIn(x) ?? `accents are ratios above 0 (up to 4): 1 as it is, 1.4 louder, 0.6 softer; a range (0.6-1.4) or *`, ratioIn);
+      if (typeof r === 'string') return r;
+      b.accents = r.values; b.setWild('accent', r.spec);
+      return null;
+    },
+  };
+}
+
+/** The lists that may hold wildcards, by list */
+const WILD_OF_LIST: Partial<Record<ListKey, WildKey>> = { notes: 'notes', vel: 'vel', chan: 'chan', accent: 'accent' };
+
 /** A bloom's list as text to type over, and how to set it from text (returning a problem, or null) */
 function listAsText(b: Bloom, m: ListMode): { text: string; set: (text: string) => string | null } {
   switch (m) {
     case 'pitch': return {
-      text: b.notes.map(formatNoteVal).join('  '),
-      set: t => { const r = parseNoteList(t); if (r.error) return r.error; b.notes = r.notes; return null; },
+      text: wildText(b.notes, b.wildOf('notes'), formatNoteVal, spellOctave, '  '),
+      set: t => {
+        const r = readWild('notes', tokenizeNotes(t), x => parseNoteToken(x) ?? `Invalid note: "${x}"`, parseNoteScalar);
+        if (typeof r === 'string') return r;
+        b.notes = r.values as typeof b.notes; b.setWild('notes', r.spec);
+        return null;
+      },
     };
     case 'time': return {
       text: b.timeIntervals.join(' '),
       set: t => { const r = parseFloatList(t); if (r.error) return r.error; b.timeIntervals = r.values; return null; },
     };
     case 'vel': return {
-      text: b.velocities.join(' '),
-      set: t => { const r = parseIntList(t, 0, 127, 'velocity'); if (r.error) return r.error; b.velocities = r.values; return null; },
+      text: wildText(b.velocities, b.wildOf('vel'), String),
+      set: t => {
+        const r = readWild('vel', words(t), oneInt(0, 127, 'velocity'), intIn(0, 127));
+        if (typeof r === 'string') return r;
+        b.velocities = r.values; b.setWild('vel', r.spec);
+        return null;
+      },
     };
     case 'chan': return {
-      text: b.chans.join(' '),
-      set: t => { const r = parseIntList(t, 0, 15, 'channel'); if (r.error) return r.error; b.chans = r.values; return null; },
+      text: wildText(b.chans, b.wildOf('chan'), String),
+      set: t => {
+        const r = readWild('chan', words(t), oneInt(0, 15, 'channel'), intIn(0, 15));
+        if (typeof r === 'string') return r;
+        b.chans = r.values; b.setWild('chan', r.spec);
+        return null;
+      },
     };
     case 'fig': return {
       // none yet: a 0 for each note to type over
@@ -866,8 +907,8 @@ export function createKeyHandler(state: KeyHandlerState) {
     if (!lk) return;
     const on = !(_mode === m && _layer);
     setListMode(m, on);
-    const list = state.bloom.getList(lk) as number[];
-    status(on ? `${LAYER_NAME[lk]}: ${list.join(' ')} · the ${MODE_NAME[m]} keys work on them · ${KEY_OF_MODE[m].toUpperCase()} back to the ${m === 'vel' ? 'velocities' : 'times'}`
+    const list = lk === 'accent' ? accentsAsText(state.bloom).text : (state.bloom.getList(lk) as number[]).join(' ');
+    status(on ? `${LAYER_NAME[lk]}: ${list} · the ${MODE_NAME[m]} keys work on them · ${KEY_OF_MODE[m].toUpperCase()} back to the ${m === 'vel' ? 'velocities' : 'times'}`
       : `${MODE_NAME[m]} mode`);
   }
 
@@ -1124,8 +1165,10 @@ export function createKeyHandler(state: KeyHandlerState) {
     state.typeList!(`${MODE_NAME[m]}, ${count} selected:`, listAsText(lift().sub, m).text, text => {
       const { full, sub } = lift();
       const worked = sub.snapshot();
+      const wildBefore = JSON.stringify(worked.wildCopy());
       const problem = listAsText(worked, m).set(text);
       if (problem) return problem;
+      if (JSON.stringify(worked.wildCopy()) !== wildBefore) return 'wildcards (* or 30-60) are typed on the whole list: esc the selection first';
       const got = worked.getList(k);
       if (!got.length) return 'type at least one value';
       worked.setList(k, Array.from({ length: count }, (_, i) => JSON.parse(JSON.stringify(got[i % got.length]))) as never);
@@ -1143,10 +1186,27 @@ export function createKeyHandler(state: KeyHandlerState) {
   function typeTheLayer(lk: LayerKey, tag: string): boolean {
     if (!state.typeList) return false;
     const b = state.bloom;
+    if (lk === 'accent') {   // the accents may hold wildcards
+      state.typeList(`${LAYER_NAME[lk]}:`, accentsAsText(b).text, (text, complete) => {
+        const problem = accentsAsText(b).set(text);
+        if (problem) return problem;
+        const want = b.notes.length, spec = b.wildOf('accent');
+        if (complete && want) {
+          const vs = b.accents;
+          b.accents = Array.from({ length: want }, (_, i) => vs[i % vs.length]);
+          b.setWild('accent', spec && Array.from({ length: want }, (_, i) => spec[i % spec.length]));
+        }
+        const msg = `${tag} typed${complete ? ', looped to the notes' : ''}: ${accentsAsText(b).text}`;
+        status(msg);
+        refresh(msg, false);
+        return null;
+      });
+      return true;
+    }
     state.typeList(`${LAYER_NAME[lk]}:`, (b.getList(lk) as number[]).join(' '), (text, complete) => {
       const r = parseFloatList(text);
       if (r.error) return r.error;
-      if (!r.values.length || r.values.some(x => !(x > 0))) return `${LAYER_NAME[lk]} are ratios above 0: 1 as it is${lk === 'accent' ? ', 1.4 louder, 0.6 softer' : ', 2 longer, 0.3 shorter'}`;
+      if (!r.values.length || r.values.some(x => !(x > 0))) return `${LAYER_NAME[lk]} are ratios above 0: 1 as it is, 2 longer, 0.3 shorter`;
       const want = b.notes.length;
       b.setList(lk, complete && want ? Array.from({ length: want }, (_, i) => r.values[i % r.values.length]) : r.values);
       const msg = `${tag} typed${complete ? ', looped to the notes' : ''}: ${(b.getList(lk) as number[]).join(' ')}`;
@@ -1180,8 +1240,11 @@ export function createKeyHandler(state: KeyHandlerState) {
       const letGo = m === 'time' ? b.releaseTimesIfOutside() : '';
       if (complete) {
         const want = b.notes.length;
-        const list = b.getList(LIST_OF_MODE[m]);
-        if (list.length && want) b.setList(LIST_OF_MODE[m], Array.from({ length: want }, (_, i) => list[i % list.length]));
+        const k = LIST_OF_MODE[m];
+        const list = b.getList(k);
+        const wk = WILD_OF_LIST[k], spec = wk ? b.wildOf(wk) : null;
+        if (list.length && want) b.setList(k, Array.from({ length: want }, (_, i) => list[i % list.length]));
+        if (wk && spec && want) b.setWild(wk, Array.from({ length: want }, (_, i) => spec[i % spec.length]));   // the wildcards round with them
       }
       const how = m === 'fig' ? ` · ${b.figureTime}${b.figureTime !== 'divide' ? ` ${b.figureDurs.join(' ')}` : ''} · vel ${b.figureVel}%`
         : m === 'iv' ? ` · vel ${b.intervalVel}%`
@@ -1222,7 +1285,7 @@ export function createKeyHandler(state: KeyHandlerState) {
       other: () => (_voices ? { bloom: _voices.other.bloom, name: otherName() } : null),
       pattern: again => patternKey(e, k, again, `the ${name} list`, `${tag} `),
       type: () => (lk ? typeTheLayer(lk, tag) : typeTheList(m, tag)),
-      text: () => (lk ? (state.bloom.getList(lk) as number[]).join(' ') : listAsText(state.bloom, m).text),
+      text: () => (lk === 'accent' ? accentsAsText(state.bloom).text : lk ? (state.bloom.getList(lk) as number[]).join(' ') : listAsText(state.bloom, m).text),
       leave: () => setListMode(null),
       leaving: escLeavesMode,
       pickRhythm: () => { if (!state.pickRhythm) return false; state.pickRhythm(); return true; },

@@ -6,6 +6,8 @@ import { formatFigure, isFigure } from '../lib/figures';
 import { Bloom } from '../core/Bloom';
 import { flatNotes } from '../lib/arrays';
 import { spellOctave } from '../lib/numbers';
+import { formatWild } from '../core/wild';
+import type { Wild, WildKey } from '../core/wild';
 import { chanHue, ink, mark } from './draw';
 import type { Theme } from './theme';
 import type { Shift } from '../audio/playhead';
@@ -62,6 +64,15 @@ const fmtR = (x: number) => String(Math.round(x * 100) / 100);
 
 /** What each cell of one lane says, as the lanes write it */
 export function chitLabelsOf(b: Bloom, k: LaneKey): string[] {
+  // a wildcard says what it picks within: 30-60, C4-G4, *
+  const wk: WildKey | null = k === 'notes' || k === 'vel' || k === 'chan' || k === 'accent' ? k : null;
+  const spec = wk ? b.wildOf(wk) : null;
+  if (!spec) return plainLabelsOf(b, k);
+  const end = k === 'notes' ? spellOctave : k === 'accent' ? fmtR : String;
+  return plainLabelsOf(b, k).map((l, i) => (spec[i] ? formatWild(spec[i] as Wild, end) : l));
+}
+
+function plainLabelsOf(b: Bloom, k: LaneKey): string[] {
   switch (k) {
     case 'notes': return b.notes.map(nt => { const ps = flatNotes([nt]) as number[]; return spellOctave(ps[0]) + (ps.length > 1 ? '+' : ''); });
     case 'time': return b.timeIntervals.map(fmtT);

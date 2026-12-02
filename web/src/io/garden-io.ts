@@ -1,5 +1,7 @@
 // Garden save / load — serialises current bloom + all garden slots to JSON
 
+import { WILD_KEYS } from '../core/wild';
+import type { Wild, WildKey } from '../core/wild';
 import { Bloom } from '../core/Bloom';
 import { Garden } from '../garden';
 import type { Scale } from '../lib/scales';
@@ -20,6 +22,8 @@ export interface BloomJSON {
   figureDurs?: number[];
   gates?: number[];
   accents?: number[];
+  /** wildcards, by list: one place per value, null where it's fixed (core/wild.ts) */
+  wild?: Partial<Record<WildKey, (Wild | null)[]>>;
   figureVel?: number;
   intervalVel?: number;
   lowestPossibleNote: number;
@@ -66,6 +70,7 @@ export function bloomToJSON(b: Bloom): BloomJSON {
     figureDurs: [...b.figureDurs],
     gates: [...b.gates],
     accents: [...b.accents],
+    ...(b.hasWild() ? { wild: Object.fromEntries(Object.entries(b.wildCopy()).map(([k, wl]) => [k, wl!.spec])) } : {}),
     figureVel: b.figureVel,
     intervalVel: b.intervalVel,
     lowestPossibleNote: b.lowestPossibleNote,
@@ -113,6 +118,13 @@ export function bloomFromJSON(json: BloomJSON): Bloom {
   if (Array.isArray(json.figureDurs) && json.figureDurs.length && json.figureDurs.every(x => typeof x === 'number' && x > 0)) b.figureDurs = json.figureDurs;
   if (Array.isArray(json.gates) && json.gates.length && json.gates.every(x => typeof x === 'number' && x > 0)) b.gates = json.gates;
   if (Array.isArray(json.accents) && json.accents.length && json.accents.every(x => typeof x === 'number' && x > 0)) b.accents = json.accents;
+  if (json.wild && typeof json.wild === 'object') {
+    const ok = (w: unknown) => w === null || w === '*' || (typeof w === 'object' && isNum((w as { lo: unknown }).lo) && isNum((w as { hi: unknown }).hi));
+    for (const k of WILD_KEYS) {
+      const spec = json.wild[k];
+      if (Array.isArray(spec) && spec.length === b.getList(k).length && spec.every(ok)) b.setWild(k, spec);
+    }
+  }
   if (typeof json.figureVel === 'number') b.figureVel = json.figureVel;
   if (typeof json.intervalVel === 'number') b.intervalVel = json.intervalVel;
   const num = (x: unknown, d: number) => (isNum(x) ? x : d);

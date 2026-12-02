@@ -20,6 +20,8 @@ import {
 } from '../lib/numbers';
 import type { Scale } from '../lib/scales';
 import { bakePattern } from '../lib/patterns';
+import { WILD_KEYS, basisOf, pickWild, realign } from './wild';
+import type { Wild, WildKey, WildList } from './wild';
 import {
   SCALES, mostSimilarTo, slantMatch, fitByDirection, scaleTranspose,
   notesToScale, nearestInScaleUniqueArr, nameScaleDegrees, scaleKey, pcsKey, centreOn as centreScaleOn,
@@ -314,6 +316,12 @@ export class Bloom {
    * layer (V there, or shift-V at home).
    */
   accents: number[];
+  /**
+   * Wildcards (core/wild.ts): entries of the pitches, velocities, channels
+   * or accents picked afresh each time round. The list holds each one's
+   * anchor; these ride beside it, lined up again when it changes.
+   */
+  wild: Partial<Record<WildKey, WildList>>;
   /** Percent of the note's velocity a figure plays at (a garden figure's loudest note) */
   figureVel: number;
   /** Percent of the note's velocity the notes the intervals add play at */
@@ -393,6 +401,7 @@ export class Bloom {
     this.figureDurs = [0.25];
     this.gates = [1];
     this.accents = [1];
+    this.wild = {};
     this.figureVel = 100;
     this.intervalVel = Math.round(ADDED_NOTE_VELOCITY * 100);
   }
@@ -412,6 +421,7 @@ export class Bloom {
     b.figureDurs = [...this.figureDurs];
     b.gates = [...this.gates];
     b.accents = [...this.accents];
+    b.wild = this.wildCopy();
     b.figureVel = this.figureVel;
     b.intervalVel = this.intervalVel;
     b.lowestPossibleNote = this.lowestPossibleNote;
@@ -479,6 +489,7 @@ export class Bloom {
     this.figureDurs = b.figureDurs;
     this.gates = b.gates?.length ? b.gates : [1];
     this.accents = b.accents?.length ? b.accents : [1];
+    this.wild = b.wild ?? {};
     this.figureVel = b.figureVel;
     this.intervalVel = b.intervalVel;
     this.lowestPossibleNote = b.lowestPossibleNote;
@@ -1842,6 +1853,13 @@ export class Bloom {
    * when the verb has no meaning for that list.
    */
   shapeList(k: ListKey, verb: ListVerb, amount = 4): boolean {
+    const done = this.shapeListBy(k, verb, amount);
+    // a fresh list is a fresh list: its wildcards go (any other verb, they ride their places)
+    if (done && (verb === 'renew' || verb === 'renewWild') && (WILD_KEYS as string[]).includes(k)) this.setWild(k as WildKey, null);
+    return done;
+  }
+
+  private shapeListBy(k: ListKey, verb: ListVerb, amount: number): boolean {
     if (k === 'fig') return this.shapeFigures(verb);
     if (k === 'gate' || k === 'accent') return this.shapeLayer(k, verb);
     if (verb === 'tiltDown' || verb === 'tiltUp') return this.tiltList(k, verb === 'tiltUp' ? 1 : -1);
@@ -2837,7 +2855,7 @@ export class Bloom {
     const ivs = (Array.isArray(step) ? step : [step]).filter(iv => iv !== 0);
     if (ivs.length === 0) return [];
 
-    const noteVal = wrapAt(this.notes, index);
+    const noteVal = this.noteAt(index, tick);
     const parents = Array.isArray(noteVal) ? flatNotes(noteVal as NoteArray) as number[] : [noteVal as number];
     const added: number[] = [];
     parents.forEach(parent => {
@@ -2868,7 +2886,7 @@ export class Bloom {
   /** The pitches the note's figure plays besides the note itself (for the views; [] with no figure) */
   figureNotesAt(index: number, tick = index): number[] {
     if (!this.figureAt(tick) || !this.notes.length) return [];
-    const nv = wrapAt(this.notes, index);
+    const nv = this.noteAt(index, tick);
     const own = Array.isArray(nv) ? flatNotes(nv as NoteArray) as number[] : [nv as number];
     const out = new Set<number>();
     this.soundsAt(index, tick).forEach(s => { if (s.figure) s.notes.forEach(p => { if (!own.includes(p)) out.add(p); }); });
@@ -2890,7 +2908,7 @@ export class Bloom {
   extraMarksAt(index: number, tick = index): { pitch: number; at: number }[] {
     const out = this.addedNotesAt(index, tick).map(pitch => ({ pitch, at: 0 }));
     if (!this.figureAt(tick) || !this.notes.length) return out;
-    const nv = wrapAt(this.notes, index);
+    const nv = this.noteAt(index, tick);
     const own = Array.isArray(nv) ? flatNotes(nv as NoteArray) as number[] : [nv as number];
     this.soundsAt(index, tick).forEach(s => {
       if (!s.figure) return;
@@ -3051,6 +3069,77 @@ export class Bloom {
     return n;
   }
 
+  // ─── Wildcards ─────────────────────────────────────────────────────────────
+  // (core/wild.ts) Read through these, never from `wild` directly: they line
+  // the wildcards up with the list first.
+
+  private wildSource(k: WildKey): unknown[] {
+    return k === 'notes' ? (this.writtenNotes ?? this.notes) : this.getList(k);
+  }
+
+  /** A list's wildcards, one place per value (null: fixed), lined up with it now; null when it has none */
+  wildOf(k: WildKey): (Wild | null)[] | null {
+    const wl = this.wild?.[k];
+    if (!wl) return null;
+    const now = realign(k, wl, this.wildSource(k));
+    if (now !== wl && Object.prototype.hasOwnProperty.call(this, 'wild')) {   // a view (playhead, sounding) doesn't write its bloom's
+      if (now) this.wild[k] = now; else delete this.wild[k];
+    }
+    return now?.spec ?? null;
+  }
+
+  /** Set a list's wildcards (one place per value of it, null: fixed) */
+  setWild(k: WildKey, spec: (Wild | null)[] | null): void {
+    if (!spec || spec.every(w => w === null)) { delete this.wild[k]; return; }
+    this.wild[k] = { spec: [...spec], basis: basisOf(this.wildSource(k)) };
+  }
+
+  /** True when any list (or this one) has a wildcard */
+  hasWild(k?: WildKey): boolean {
+    return (k ? [k] : WILD_KEYS).some(x => this.wildOf(x) !== null);
+  }
+
+  /** The wildcards, each lined up with its list: what a copy or a save keeps */
+  wildCopy(): Partial<Record<WildKey, WildList>> {
+    const out: Partial<Record<WildKey, WildList>> = {};
+    for (const k of WILD_KEYS) {
+      const spec = this.wildOf(k);
+      if (spec) out[k] = { spec: spec.map(w => (w && w !== '*' ? { ...w } : w)), basis: basisOf(this.wildSource(k)) };
+    }
+    return out;
+  }
+
+  /** The fixed values of a list, for what `*` picks within (the pitches: every note, chords too) */
+  private fixedOf(k: WildKey, spec: (Wild | null)[]): number[] {
+    const out: number[] = [];
+    this.wildSource(k).forEach((v, i) => { if (!spec[i]) out.push(...(Array.isArray(v) ? flatNotes(v as NoteArray) as number[] : [v as number])); });
+    return out;
+  }
+
+  /** The velocity, channel or accent read at `tick`, a wildcard picked */
+  valueAt(k: 'vel' | 'chan' | 'accent', tick: number): number {
+    const list = this.getList(k) as number[];
+    const v = wrapAt(list, tick);
+    const spec = this.wildOf(k);
+    const w = spec?.[((tick % list.length) + list.length) % list.length];
+    return w ? pickWild(k, w, tick, this.fixedOf(k, spec!)) : v;
+  }
+
+  /** The note at `index` as it sounds at `tick`, a wildcard picked from the scale */
+  noteAt(index: number, tick = index): NoteVal {
+    const v = wrapAt(this.notes, index);
+    const spec = this.wildOf('notes');
+    const n = this.notes.length;
+    const w = spec?.[((index % n) + n) % n];
+    if (!w) return v;
+    // the scale's notes; with none applied, the pitch classes of the fixed notes (the anchors aren't any)
+    const fixed = this.fixedOf('notes', spec!);
+    const ppo = this.appliedScale?.pitchesPerOctave || 12;
+    const pc = (p: number) => ((Math.round(p) % ppo) + ppo) % ppo;
+    const pcs = this.appliedScale ? new Set(this.appliedScale.degrees) : fixed.length ? new Set(fixed.map(pc)) : null;
+    return pickWild('notes', w, tick, fixed, pcs ? p => pcs.has(pc(p)) : undefined);
+  }
+
   /**
    * Everything that sounds for the note at `index` (of this view: call it on
    * sounding()), its other lists read at `tick`: the note with the notes the
@@ -3058,11 +3147,11 @@ export class Bloom {
    * `at` from the note's onset. `rests` keeps silent steps (vel 0), for bake.
    */
   soundsAt(index: number, tick = index, legato = this.legato, sustain = this.sustain, rests = false): Sound[] {
-    const noteVal = wrapAt(this.notes, index);
+    const noteVal = this.noteAt(index, tick);
     const notes = Array.isArray(noteVal) ? flatNotes(noteVal as NoteArray) as number[] : [noteVal as number];
-    const vel = accented(wrapAt(this.velocities, tick), this.accents.length ? wrapAt(this.accents, tick) : 1);
+    const vel = accented(this.valueAt('vel', tick), this.accents.length ? this.valueAt('accent', tick) : 1);
     const time = wrapAt(this.timeIntervals, tick);
-    const chan = wrapAt(this.chans, tick);
+    const chan = this.valueAt('chan', tick);
     const art = this.gates.length ? wrapAt(this.gates, tick) : 1;   // the lengths list, at its own place
     const gateOf = (t: number, s = sustain, l = legato) => (s !== null ? s : t * l) * art;
     if (vel <= 0) return rests ? [{ at: 0, notes, vel: 0, chan, gate: gateOf(time) }] : [];
@@ -3089,7 +3178,7 @@ export class Bloom {
    */
   stepAt(index: number, tick = index): number {
     const time = wrapAt(this.timeIntervals, tick);
-    if (this.figureTime !== 'insert' || wrapAt(this.velocities, tick) <= 0) return time;
+    if (this.figureTime !== 'insert' || this.valueAt('vel', tick) <= 0) return time;
     const fig = this.figureAt(tick);
     if (!fig) return time;
     return this.figureSteps(fig, [0], 1, 0, t => t).reduce((t, x) => t + x.dur, 0);
