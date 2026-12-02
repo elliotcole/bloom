@@ -44,6 +44,10 @@ export interface HomeCtx {
   g: Garden;
   /** The slot the bloom on screen came from, and whether it's still that slot (onScreen.ts) */
   onScreen: () => OnScreen;
+  /** The bloom on screen came from this slot (a lift): it is marked there even when the holds bend it */
+  cameFrom(slot: Bloom): void;
+  /** opt-space: show the garden slot at the cursor in place of the bloom, silently */
+  peek(): void;
   state: KeyHandlerState;
   status(msg: string): void;
   refresh(msg?: string, hold?: boolean): void;
@@ -383,6 +387,11 @@ export const HOME_KEYS: HomeKey[] = [
   // ─── Playback ──────────────────────────────────────────────────────────────
   { code: 'Space', shift: false, whole: true, label: 'play', act: c => c.play(c.b, 'play') },
   {
+    code: 'Space', alt: true, shift: false, whole: true,
+    label: 'peek at the garden slot: see it, silently, while the loop plays on (← → through the garden, ↑ lifts, esc or opt-space back)',
+    act: c => c.peek(),
+  },
+  {
     code: 'Space', shift: true, whole: true, label: 'play the garden slot',
     act: c => { const src = c.g.current; if (src) c.previewSlot(src); else c.status('nothing in slot'); },
   },
@@ -458,8 +467,8 @@ export const HOME_KEYS: HomeKey[] = [
   {
     code: 'ArrowUp', whole: true, label: 'lift the slot into the bloom (shift: a soft swap, the lists carrying on)',
     act: c => {
-      const lifted = c.g.lift();
-      if (!lifted) { c.status('nothing here'); return; }
+      const lifted = c.g.lift(), from = c.g.current;
+      if (!lifted || !from) { c.status('nothing here'); return; }
       const index = c.g.index;
       // shift, a soft swap: while the loop runs the bloom waits for it to come round,
       // and every list as long as the one it replaces carries on from where that had got to
@@ -476,6 +485,7 @@ export const HOME_KEYS: HomeKey[] = [
         c.clearSelection();
         const msg = soft ? `soft swap [${index}]${carried.length ? `: ${carried.map(k => LIST_NAME[k]).join(', ')} carry on` : ': no list the same length, all from the top'}` : `lifted [${index}]`;
         c.status(msg);
+        c.cameFrom(from);   // while a loop runs the holds bend the lifted bloom: still this slot's, changed
         c.refresh(msg, false);
       };
       // launch quantize (play ▾), or a soft swap: while the loop runs, the lifted bloom starts when it next comes round

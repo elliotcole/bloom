@@ -79,7 +79,8 @@ export interface TakeHost {
   changed(): void;
 }
 
-export type TakePhase = 'idle' | 'armed' | 'recording' | 'ending' | 'playing';
+/** paused: the take's clock stands still; resuming: it goes on, from where it paused, on the first note */
+export type TakePhase = 'idle' | 'armed' | 'recording' | 'paused' | 'resuming' | 'ending' | 'playing';
 
 let _host: TakeHost | null = null;
 let _phase: TakePhase = 'idle';
@@ -97,7 +98,7 @@ export function takePhase(): TakePhase { return _phase; }
 export function lastTake(): TakeFile | null { return _take; }
 /** ms into the take being recorded or played */
 export function takeElapsed(): number {
-  if (_rec) return performance.now() - _rec.t0;
+  if (_rec) return _rec.pausedAt ?? performance.now() - _rec.t0;
   if (_play) return Math.max(0, performance.now() - _play.T0 - DELAY_MS);
   return 0;
 }
@@ -107,6 +108,9 @@ export function takeElapsed(): number {
 class Recorder {
   readonly file: TakeFile;
   t0 = 0;
+  /** Paused: ms into the take, where it goes on from; and what was sounding then (ch · 128 + note, and the channels with the pedal down) */
+  pausedAt: number | null = null;
+  held: { notes: number[]; pedals: number[] } = { notes: [], pedals: [] };
   private bloomIx = new Map<string, number>();
   private gardenIx = new Map<string, number>();
   private sysexIx = new Map<string, number>();
@@ -140,6 +144,18 @@ class Recorder {
     keepPart(k.parts, part, { recordedAt: f.recordedAt, parts: k.parts + 1 });
   }
 
+  /**
+   * Paused at `at` ms: what was handed over to sound after it goes (the take
+   * goes on from there, and they didn't sound). What's kept in case the page
+   * goes is written again whole, at the next event.
+   */
+  cut(at: number): void {
+    const f = this.file;
+    f.events = f.events.filter(e => due(e) <= at);
+    this.kept = { events: 0, blooms: 0, gardens: 0, sysex: 0, tables: 0, parts: 0 };
+    this.savedAt = -Infinity;
+  }
+
   bloom(b: Bloom): number { return intern(this.bloomIx, this.file.blooms, bloomToJSON(b)); }
   garden(g: Garden): number {
     return intern(this.gardenIx, this.file.gardens, { cursor: g.cursor, slots: g.slots.map(s => (s ? this.bloom(s) : -1)) });
@@ -167,6 +183,16 @@ export function armTake(): void {
 /** Disarm, or end the take: nothing more goes out, what's sounding holds and is let go */
 export function stopTake(): void {
   if (_phase === 'armed') { _phase = 'idle'; _host?.changed(); return; }
+  if ((_phase === 'paused' || _phase === 'resuming') && _rec) {
+    // it ends where it paused: what sounded then holds, in the take, and is let go (here it was already)
+    const file = finish(sorted(_rec.file), _rec.pausedAt ?? 0);
+    _rec = null;
+    _take = file;
+    _phase = 'idle';
+    keep(file);
+    _host?.changed();
+    return;
+  }
   if (_phase !== 'recording' || !_rec) return;
   const rec = _rec;
   const end = performance.now() - rec.t0;
@@ -199,17 +225,84 @@ function begin(atMs: number): void {
   rec.t0 = atMs;
   _rec = rec;
   _phase = 'recording';
-  // where it starts: the tuning, the garden, the bloom in view
-  const { piano, helper } = tuningNow();
-  rec.add([0, 'p', piano ? rec.tableOf(piano) : -1]);
-  helper.forEach(m => rec.add([0, 'h', rec.sysexOf(m)]));
-  const { bloom, garden } = _host.session();
-  rec.add([0, 'g', rec.garden(garden)]);
-  const shown = _host.shown();
-  rec.add([0, 'b', rec.bloom(shown.bloom), shown.trace ? 1 : 0, shown.bloom === bloom ? 1 : 0]);
-  const other = _host.otherShown?.() ?? null;
-  rec.add([0, 'v', other ? rec.bloom(other) : -1]);   // one bloom: -1, so a replay shows no second voice
+  stamp(rec, _host, 0);
   _host.changed();
+}
+
+/** Where the take starts (or goes on): the tuning, the garden, the bloom in view, at `at` ms */
+function stamp(rec: Recorder, host: TakeHost, at: number): void {
+  const { piano, helper } = tuningNow();
+  rec.add([at, 'p', piano ? rec.tableOf(piano) : -1]);
+  helper.forEach(m => rec.add([at, 'h', rec.sysexOf(m)]));
+  const { bloom, garden } = host.session();
+  rec.add([at, 'g', rec.garden(garden)]);
+  const shown = host.shown();
+  rec.add([at, 'b', rec.bloom(shown.bloom), shown.trace ? 1 : 0, shown.bloom === bloom ? 1 : 0]);
+  const other = host.otherShown?.() ?? null;
+  rec.add([at, 'v', other ? rec.bloom(other) : -1]);   // one bloom: -1, so a replay shows no second voice
+}
+
+// ─── Pausing: a take recorded in parts, one after another, as one ─────────────
+
+/**
+ * Pause the take: its clock stands still. Nothing more goes into it (play
+ * what you like meanwhile), what was handed over to sound later doesn't
+ * count, and what's sounding rings on here a while and is let go.
+ */
+export function pauseTake(): void {
+  if (_phase !== 'recording' || !_rec) return;
+  const rec = _rec;
+  const at = performance.now() - rec.t0;
+  _phase = 'paused';
+  _host?.silence();
+  const ahead = sentAhead(rec.file, at);
+  rec.cut(at);
+  rec.pausedAt = at;
+  rec.held = sounding(rec.file.events, at);
+  const port = _host?.out();
+  if (port) for (const [key, t] of ahead) port.send([0x80 | (key >> 7), key & 127, 0], rec.t0 + t + 1);
+  // what sounds rings on, as at a stop, then is let go (in the take it rings until the take goes on)
+  const held = rec.held.notes;
+  setTimeout(() => { const out = _host?.out(); if (out) for (const k of held) out.send([0x80 | (k >> 7), k & 127, 0]); }, HOLD_MS);
+  _host?.changed();
+}
+
+/** Paused: go on with the take on the first note that sounds (again: don't, stay paused) */
+export function resumeTake(): void {
+  if (_phase === 'paused') _phase = 'resuming';
+  else if (_phase === 'resuming') _phase = 'paused';
+  else return;
+  _host?.changed();
+}
+
+/** The take goes on at `atMs`, from where it paused: what was sounding then is let go just before */
+function goOn(atMs: number): void {
+  const rec = _rec;
+  if (!rec || rec.pausedAt === null || !_host) return;
+  const at = rec.pausedAt;
+  rec.t0 = atMs - at;
+  rec.pausedAt = null;
+  _phase = 'recording';
+  const before = Math.max(0, Math.round((at - 0.1) * 10) / 10);   // a note struck again as the take goes on isn't cut
+  for (const k of rec.held.notes) rec.add([before, 'm', [0x80 | (k >> 7), k & 127, 0], 0]);
+  for (const ch of rec.held.pedals) rec.add([before, 'm', [0xb0 | ch, 64, 0], 0]);
+  rec.held = { notes: [], pedals: [] };
+  stamp(rec, _host, at);
+  _host.changed();
+}
+
+/** What's sounding at `end` ms: the notes (ch · 128 + note) and the channels with the pedal down */
+function sounding(events: TakeEvent[], end: number): { notes: number[]; pedals: number[] } {
+  const on = new Set<number>(), pedal = new Set<number>();
+  events.filter(e => e[1] === 'm' && due(e) <= end).sort((a, b) => due(a) - due(b)).forEach(e => {
+    const d = (e as [number, 'm', number[], number])[2];
+    const st = d[0] & 0xf0, ch = d[0] & 0x0f;
+    if (st === 0x90 && d[2] > 0) on.add(ch * 128 + d[1]);
+    else if (st === 0x80 || st === 0x90) on.delete(ch * 128 + d[1]);
+    else if (st === 0xb0 && d[1] === 123) [...on].filter(k => k >> 7 === ch).forEach(k => on.delete(k));
+    else if (st === 0xb0 && d[1] === 64) { if (d[2] >= 64) pedal.add(ch); else pedal.delete(ch); }
+  });
+  return { notes: [...on], pedals: [...pedal] };
 }
 
 /** All-notes-off on every channel (straight to the output: past the tap, and into no take), the pedal lifted too if asked */
@@ -233,6 +326,7 @@ function midiTap(data: number[], atMs: number | undefined): boolean {
   if (_phase === 'ending') return false;
   const now = performance.now();
   if (_phase === 'armed' && isNoteOn(data)) begin(Math.min(now, atMs ?? now));
+  if (_phase === 'resuming' && isNoteOn(data)) goOn(Math.min(now, atMs ?? now));
   if (_phase === 'recording' && _rec) _rec.add([_rec.at(now), 'm', [...data], Math.max(0, Math.round(((atMs ?? now) - now) * 10) / 10)]);
   return true;
 }
@@ -242,6 +336,7 @@ function keyboardIn(data: Uint8Array, atMs: number): void {
   const status = data[0] & 0xf0;
   if (status < 0x80 || status > 0xe0) return;   // clock, sysex and the like aren't played
   if (_phase === 'armed' && isNoteOn(data)) begin(Math.min(atMs, performance.now()));
+  if (_phase === 'resuming' && isNoteOn(data)) goOn(Math.min(atMs, performance.now()));
   if (_phase === 'recording' && _rec) _rec.add([Math.max(0, _rec.at(atMs)), 'm', [...data], 0]);
 }
 
@@ -284,19 +379,10 @@ export function lastTime(f: TakeFile): number {
  */
 export function finish(f: TakeFile, end: number): TakeFile {
   const events = f.events.filter(e => due(e) <= end);
-  const on = new Map<number, number>();   // ch * 128 + note → on
-  const pedal = new Set<number>();
-  [...events].filter(e => e[1] === 'm').sort((a, b) => due(a) - due(b)).forEach(e => {
-    const d = (e as [number, 'm', number[], number])[2];
-    const st = d[0] & 0xf0, ch = d[0] & 0x0f;
-    if (st === 0x90 && d[2] > 0) on.set(ch * 128 + d[1], 1);
-    else if (st === 0x80 || st === 0x90) on.delete(ch * 128 + d[1]);
-    else if (st === 0xb0 && d[1] === 123) [...on.keys()].filter(k => k >> 7 === ch).forEach(k => on.delete(k));
-    else if (st === 0xb0 && d[1] === 64) { if (d[2] >= 64) pedal.add(ch); else pedal.delete(ch); }
-  });
+  const { notes, pedals } = sounding(events, end);
   const t = Math.round((end + HOLD_MS) * 10) / 10;
-  for (const k of on.keys()) events.push([t, 'm', [0x80 | (k >> 7), k & 127, 0], 0]);
-  for (const ch of pedal) events.push([t, 'm', [0xb0 | ch, 64, 0], 0]);
+  for (const k of notes) events.push([t, 'm', [0x80 | (k >> 7), k & 127, 0], 0]);
+  for (const ch of pedals) events.push([t, 'm', [0xb0 | ch, 64, 0], 0]);
   return { ...f, events, length: t, ended: true };
 }
 

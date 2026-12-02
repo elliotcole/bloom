@@ -2144,6 +2144,33 @@ export class BloomVisualization {
   /** `trace: false` for display-only blooms (the looper's rotated view), so they aren't shown as edits. */
   setBloom(bloom: Bloom, trace = true): void {
     if (trace) { this._lanes.observe(bloom); this._lanesBloom = bloom; }
+    if (this._peekHeld !== undefined) { this._peekHeld = bloom; return; }   // a peek is showing: this waits behind it
+    this._show(bloom);
+  }
+
+  /** The bloom behind a peek (undefined: not peeking) */
+  private _peekHeld: Bloom | null | undefined = undefined;
+
+  /**
+   * opt-space: show another bloom (a garden slot) in place of the one playing,
+   * silently: the loop's notes don't light it, and what the loop shows waits
+   * behind it. null puts the playing bloom back.
+   */
+  peek(bloom: Bloom | null): void {
+    if (bloom) {
+      if (this._peekHeld === undefined) this._peekHeld = this.bloom;
+      this._show(bloom);
+    } else if (this._peekHeld !== undefined) {
+      const held = this._peekHeld;
+      this._peekHeld = undefined;
+      if (held) this._show(held);
+    }
+    this.canvas.classList.toggle('peek', this._peekHeld !== undefined);
+  }
+
+  isPeeking(): boolean { return this._peekHeld !== undefined; }
+
+  private _show(bloom: Bloom): void {
     this.bloom = bloom;
     this.petalFlash = new Array(bloom.notes.length).fill(0);
     this.playheadIndex = -1;
@@ -2232,6 +2259,7 @@ export class BloomVisualization {
   getMode(): VizMode { return this._mode; }
 
   activateNote(index: number, tick = index, shift: Shift = NO_SHIFT): void {
+    if (this._peekHeld !== undefined) return;   // the notes are the loop's, not the peeked bloom's
     if (!this.bloom || index < 0 || index >= this.bloom.notes.length) return;
     this._tick = tick;
     this._shift = shift;

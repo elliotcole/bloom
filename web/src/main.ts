@@ -13,7 +13,7 @@ import { setFigureSlots } from './lib/figures';
 import { loadSynth, pianoOutput, setVelocityCeiling, setReverbMix, setReverbDecay } from './audio/synth';
 import { saveGarden, loadGarden, autosaveGarden, peekAutosave, restoreAutosave, sessionNow, restoreSession, pauseAutosave } from './io/garden-io';
 import {
-  initTakes, armTake, stopTake, playTake, seekTake, stopPlaying, takePhase, lastTake, takeElapsed, saveTakeFile, saveTakeScore, loadTakeFile, clock as hms,
+  initTakes, armTake, stopTake, pauseTake, resumeTake, playTake, seekTake, stopPlaying, takePhase, lastTake, takeElapsed, saveTakeFile, saveTakeScore, loadTakeFile, clock as hms,
   takeShown, takeGarden, takeLit, takeDark, takeAnimate, takeOtherShown, takeOtherLit, takeOtherDark,
 } from './audio/take';
 import { parseClock } from './audio/takeFrom';
@@ -321,6 +321,7 @@ async function main() {
   });
 
   const takeRecBtn = document.getElementById('take-rec') as HTMLButtonElement | null;
+  const takePauseBtn = document.getElementById('take-pause') as HTMLButtonElement | null;
   const takePlayBtn = document.getElementById('take-play') as HTMLButtonElement | null;
   const takeSaveBtn = document.getElementById('take-save') as HTMLButtonElement | null;
   const takeLoadBtn = document.getElementById('take-load') as HTMLButtonElement | null;
@@ -365,18 +366,24 @@ async function main() {
       voicesShown();   // the session's voices, as they were
     }
     document.body.classList.toggle('take-playing', ph === 'playing');
+    const going = ph === 'recording' || ph === 'paused' || ph === 'resuming';   // a take under way
     if (takeRecBtn) {
-      takeRecBtn.textContent = ph === 'armed' ? 'disarm' : ph === 'recording' ? (asked('stop') ? 'really stop?' : 'stop take')
+      takeRecBtn.textContent = ph === 'armed' ? 'disarm' : going ? (asked('stop') ? 'really stop?' : 'stop take')
         : ph === 'ending' ? 'holding…' : asked('replace') ? 'replace the last take?' : 'arm take';
       takeRecBtn.disabled = ph === 'playing' || ph === 'ending';
-      takeRecBtn.classList.toggle('active', ph === 'armed' || ph === 'recording');
+      takeRecBtn.classList.toggle('active', ph === 'armed' || going);
+    }
+    if (takePauseBtn) {
+      takePauseBtn.textContent = ph === 'paused' ? 'resume' : ph === 'resuming' ? 'stay paused' : 'pause';
+      takePauseBtn.disabled = !going;
+      takePauseBtn.classList.toggle('active', ph === 'resuming');
     }
     if (takePlayBtn) {
       takePlayBtn.textContent = ph === 'playing' ? 'stop playing' : 'play take';
       takePlayBtn.disabled = !t || (ph !== 'idle' && ph !== 'playing');
     }
-    if (takeSaveBtn) takeSaveBtn.disabled = !t || ph === 'recording' || ph === 'ending';
-    if (takeScoreBtn) takeScoreBtn.disabled = !t || ph === 'recording' || ph === 'ending';
+    if (takeSaveBtn) takeSaveBtn.disabled = !t || going || ph === 'ending';
+    if (takeScoreBtn) takeScoreBtn.disabled = !t || going || ph === 'ending';
     if (takeLoadBtn) takeLoadBtn.disabled = ph !== 'idle';
     if (takePos) {
       takePos.max = String(t ? t.length : 1);
@@ -390,13 +397,15 @@ async function main() {
     const el = hms(takeElapsed());
     const text = ph === 'armed' ? 'armed: starts on the first note'
       : ph === 'recording' ? `● ${el}`
+      : ph === 'paused' ? `‖ paused at ${el}: play what you like, it isn't kept · resume goes on from here`
+      : ph === 'resuming' ? `◌ goes on from ${el} on the first note`
       : ph === 'ending' ? 'stopped: what sounds holds 10 s'
       : ph === 'playing' && t ? `▶ ${el} / ${hms(t.length)}`
       : t ? `last take ${hms(t.length)} · ${new Date(t.recordedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}${t.saved ? '' : ' · not saved to a file'}`
       : 'no take yet';
     if (takeStatus && takeStatus.textContent !== text) takeStatus.textContent = text;
     if (takeBadge) {
-      const b = ph === 'idle' ? '' : ph === 'armed' ? '◌ take' : ph === 'recording' ? `● ${el}` : ph === 'ending' ? '● holding' : `▶ ${el}`;
+      const b = ph === 'idle' ? '' : ph === 'armed' ? '◌ take' : ph === 'recording' ? `● ${el}` : ph === 'paused' ? `‖ ${el}` : ph === 'resuming' ? `◌ ${el}` : ph === 'ending' ? '● holding' : `▶ ${el}`;
       if (takeBadge.textContent !== b) takeBadge.textContent = b;
       takeBadge.classList.toggle('active', b !== '');
     }
@@ -414,12 +423,20 @@ async function main() {
     } else if (ph === 'armed') {
       stopTake();
       display.setStatus('take disarmed');
-    } else if (ph === 'recording') {
+    } else if (ph === 'recording' || ph === 'paused' || ph === 'resuming') {
       if (!asked('stop')) { ask('stop'); return; }
       _asking = null;
       stopTake();
-      display.setStatus('take stopped: what sounds holds 10 s, then it ends');
+      display.setStatus(ph === 'recording' ? 'take stopped: what sounds holds 10 s, then it ends' : 'take stopped where it paused');
     }
+  });
+  takePauseBtn?.addEventListener('click', () => {
+    takePauseBtn.blur();
+    const ph = takePhase();
+    if (ph === 'recording') { pauseTake(); display.setStatus(`take paused at ${hms(takeElapsed())}: nothing goes into it until you resume`); }
+    else if (ph === 'paused') { resumeTake(); display.setStatus(`take resumes on the first note, from ${hms(takeElapsed())}`); }
+    else if (ph === 'resuming') { resumeTake(); display.setStatus('take still paused'); }
+    takeUi();
   });
   takePlayBtn?.addEventListener('click', () => {
     takePlayBtn.blur();

@@ -253,6 +253,7 @@
       }
       #take-badge.active { display: inline-block; }
       #take-rec.active { color: #e88; border-color: #a44; }
+      #take-pause.active { color: #e88; }
       #take-status, #take-from { font-variant-numeric: tabular-nums; }
       #take-from { width: 58px; }
       /* while a take plays, what would change the bloom is out of reach */
@@ -444,6 +445,8 @@
         height: 100%;
         display: block;
       }
+      /* opt-space: a garden slot shown, silently, while the loop plays on */
+      #bloom-canvas.peek { opacity: 0.6; }
 
       /* Garden carousel */
       #garden-area {
@@ -918,6 +921,7 @@
 <span class="s-section">
           <span class="s-section-label">take</span>
           <button class="s-btn" id="take-rec" title="arm a take: it starts on the first note that sounds and keeps everything that sounds and shows until you stop it (asks twice); then what's sounding holds 10 s and is let go">arm take</button>
+          <button class="s-btn" id="take-pause" disabled title="pause the take: its clock stands still and nothing goes into it, so you can get the next part ready. resume, and it goes on from where it paused on the first note that sounds: the parts join as one take, the time between left out">pause</button>
           <button class="s-btn" id="take-play" title="play the last take from the place set beside it, exactly as it went: its notes, tunings, keyboard and picture. The view keys stay yours (opt-0 … 9, opt-o, opt-v, opt-c, \ | opt-\); ← → skip 10 s (shift: a minute); . stops it. The session comes back after">play take</button>
           <label title="where play take starts: h:mm:ss, m:ss or seconds (enter sets it; while playing it goes there). What's in force then (pedal, controllers, tuning, the picture) is sent first">from
             <input type="text" id="take-from" value="0:00" size="7" spellcheck="false" autocomplete="off">
@@ -1030,6 +1034,7 @@
             <div class="hf-h">Playback</div>
             <div class="hf-body"><b>space</b>     play
 <b>shift-sp</b>  play garden slot
+<b>opt-sp</b>    peek at the slot, silently
 <b>,</b>         loop    (<b>opt-,</b> the garden)
 <b>/</b>         pulsar  (<b>opt-/</b> the garden)
 <b>.</b>         stop all

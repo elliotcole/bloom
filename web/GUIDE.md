@@ -147,7 +147,7 @@ Sorting is a list-mode verb (`o` / `O` in `p`, `t`, `v`, `c`): at home the keys 
 
 ## Other home keys
 
-- **Playing:** space plays the bloom once; shift-`space` plays the selected garden slot (the picture shows it meanwhile). `,` loops the bloom and `/` pulses it (one play every few beats: `<` `>` set how many); opt-`,` and opt-`/` do the same with the whole garden, slot by slot. `~` holds and lifts the sustain pedal on every channel in use. `` ` `` records what a MIDI keyboard plays until `` ` `` again, as the bloom (notes struck together become a chord).
+- **Playing:** space plays the bloom once; shift-`space` plays the selected garden slot (the picture shows it meanwhile). opt-`space` peeks at it instead: the slot is shown, dimmed and silent, while the loop plays on. ← → step through the garden, ↑ lifts the slot you're looking at, and `esc` or opt-`space` brings back the bloom. Any other key brings back the bloom first, then acts on it. `,` loops the bloom and `/` pulses it (one play every few beats: `<` `>` set how many); opt-`,` and opt-`/` do the same with the whole garden, slot by slot. `~` holds and lifts the sustain pedal on every channel in use. `` ` `` records what a MIDI keyboard plays until `` ` `` again, as the bloom (notes struck together become a chord).
 - **Stopping:** `.` stops the loop, the pulsar and the garden's: nothing more starts (a figure's later steps included) and what sounds ends in its own time. With nothing running, `.` is a panic: every note off, now.
 
 - **Saving into the garden:** `↓` saves the bloom into the selected slot, replacing what was there; opt-`↓` inserts it before that slot instead; shift-`↓` inserts an empty slot there. opt-`del` deletes the slot and the rest close up.
@@ -945,6 +945,17 @@ tunings, play a keyboard along), and the take keeps it all.
   with its exact timing, the sustain pedal, the notes from a keyboard, what
   went to the tuning helper and to the piano, and what the picture showed
   (the bloom, the garden, each note as it lit).
+- **pause** and **resume.** To record a take in parts: pause, and the
+  take's clock stands still. Nothing you play or change goes into it, so
+  you can get the next part ready (load blooms, try things). What was
+  sounding rings on here for a while. **resume**, and the take goes on from
+  where it paused on the first note that sounds: the parts join as one
+  take with the time between left out. In the take, what was sounding at
+  the pause rings until the next part starts, and the picture and tuning
+  are set down as they are then. Click again before a note sounds (it reads
+  *stay paused*) to stay paused. The header shows `‖ 12:03` while paused
+  and `◌ 12:03` waiting to go on. Stop take from a pause ends it where it
+  paused.
 - **stop take** (click twice). The take really stops: nothing more is played,
   what's sounding holds for 10 seconds and is let go, the pedal lifted.
 - **play take** plays it exactly as it went out, from the place set beside

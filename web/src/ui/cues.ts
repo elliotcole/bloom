@@ -87,6 +87,7 @@ const TIPS = [
   'p t v c list modes: one key, one verb in each',
   '↓ save into the garden · ↑ lift a slot back',
   'shift-↑ while looping: a soft swap, the lists of the same length carry on',
+  'opt-space while looping: peek at a garden slot without hearing it, ← → through the garden',
   'opt-↑: only the slot\'s notes come in; the other lists play on where they are (in a list mode: that list alone)',
   'opt-tab two voices: a second bloom looping beside the first, tab moves the focus',
 ];
@@ -103,7 +104,7 @@ function situations(c: CueContext): string[] {
   if (c.held) out.push('opt-t releases the hold');
   if (c.pulsing) out.push('< > rate · . stop');
   else if (c.looping) out.push('. stop');
-  if (c.slot) out.push('↑ lift · shift-space play the slot');
+  if (c.slot) out.push(c.looping || c.pulsing ? '↑ lift · opt-space peek at the slot' : '↑ lift · shift-space play the slot');
   if (c.voice) out.push(`voice ${c.voice} · tab the other · opt-x copy into it · F l its length · F k link · opt-tab one bloom`);
   return out;
 }

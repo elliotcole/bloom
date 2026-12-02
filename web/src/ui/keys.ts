@@ -25,7 +25,7 @@ import type { TyperField } from './listTyper';
 import { formatNoteVal, parseFloatList, parseIntList, parseNoteList } from './bloomEditor';
 import { playOnce, isLooping, updateLooper, isPulsing, updatePulsar, isGardenLooping, isGardenPulsing, beatsToMs, parkLooper, unparkLooper, setParkedBloom, isParkedLooping, stopParked, startParkedInStep, nextMeeting, } from '../audio/scheduler';
 import type { VizMode } from './theme';
-import { findHome, isModifierKey, keyChar } from './homeKeys';
+import { findHome, isModifierKey, isViewKey, keyChar } from './homeKeys';
 import { sameSlots, slotsOf, undoGardenStep } from './gardenHistory';
 import type { GardenStep } from './gardenHistory';
 import type { HomeCtx } from './homeKeys';
@@ -766,6 +766,35 @@ export function createKeyHandler(state: KeyHandlerState) {
     state.gardenViz.setOnScreen(_onScreen);
   }
 
+  // ─── Peek (opt-space): a garden slot on screen, silently, while the loop plays on ──
+  // ← → step through the garden, ↑ lifts what's shown, esc or opt-space come back;
+  // any other key comes back first, then does what it does to the bloom
+  let _peek = false;
+
+  function showPeek() {
+    const src = state.garden.current;
+    state.viz?.peek(src);   // an empty slot: the bloom stays on screen
+    status(src ? `peek [${state.garden.index}]${src.name ? ` ${src.name}` : ''} · ← → the garden · ↑ lift · esc back` : `peek [${state.garden.index}]: empty · ← → the garden · esc back`);
+  }
+
+  function endPeek() {
+    _peek = false;
+    state.viz?.peek(null);
+  }
+
+  /** While peeking: true when the key only ended the peek */
+  function onPeekKey(e: KeyboardEvent): boolean {
+    if ((e.code === 'Space' && e.altKey && !e.shiftKey) || (e.code === 'Escape' && !e.shiftKey)) {
+      endPeek();
+      status('back to the bloom');
+      return true;
+    }
+    if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !e.altKey && !e.shiftKey) return false;   // through the garden, still peeking
+    if (isViewKey(e)) return false;
+    endPeek();   // anything else is for the bloom: show it again first (↑ lifts the slot that was shown)
+    return false;
+  }
+
   /** hold = false lets a change through pinned events (an edit by hand, a lift, a load) */
   function refresh(msg = '', hold = true) {
     syncFreezeUi();   // a load, an undo or the other voice may have changed the holds under the boxes
@@ -785,6 +814,7 @@ export function createKeyHandler(state: KeyHandlerState) {
     if (_pinned.size) pinsChanged();
     if (what) _notice?.setDetail(msg, what);
     if (state.viz) state.viz.setBloom(state.bloom);
+    if (_peek) showPeek();   // ← → moved the cursor: show the slot there
     updateLengthsBadge();
     updateRhythmBadge();
     markOnScreen();
@@ -1255,6 +1285,7 @@ export function createKeyHandler(state: KeyHandlerState) {
     }
     // Ignore if modifier keys other than shift/option are active (e.g. Ctrl+R)
     if (e.ctrlKey || e.metaKey) return;
+    if (_peek && !isModifierKey(e) && onPeekKey(e)) { e.preventDefault(); return; }
     // keys that work in every mode (opt-r: the selection and pins off and on)
     const any = findHome(e);
     if (any?.anywhere) { e.preventDefault(); any.act(homeCtx(e, keyChar(e))); return; }
@@ -1312,6 +1343,8 @@ export function createKeyHandler(state: KeyHandlerState) {
   function homeCtx(e: KeyboardEvent, ch: string): HomeCtx {
     return {
       e, ch, shift: e.shiftKey, alt: e.altKey, b: state.bloom, g: state.garden, state, onScreen: () => _onScreen,
+      cameFrom: slot => { _onScreenRestored = true; _onScreen = { slot, same: false }; },
+      peek: () => { _peek = true; showPeek(); },
       status, refresh, play,
       verb: (label, fn, said = label) => { status(label); fn(); refresh(said); },
       withSlot: (label, fn, said = label) => {

@@ -114,3 +114,24 @@ describe('pressName (demo mode)', () => {
     expect(isModifierKey(press('KeyS', 's'))).toBe(false);
   });
 });
+
+describe('↑ lifts', () => {
+  it('tells the garden mark which slot the bloom came from, so it is marked there even when the holds bend it', async () => {
+    const { Bloom } = await import('../../core/Bloom');
+    const { Garden } = await import('../../garden');
+    const g = new Garden();
+    const a = new Bloom([60, 64, 67]), b = new Bloom([62, 65, 69]);
+    g.save(a); g.slots.push(null); g.cursor = 1; g.save(b);
+    const live = new Bloom([60, 64, 67]);
+    let from: unknown = null;
+    const ctx = {
+      e: press('ArrowUp', 'ArrowUp'), ch: 'ArrowUp', shift: false, alt: false, b: live, g, state: {},
+      status: () => {}, refresh: () => {}, clearPins: () => {}, clearSelection: () => {},
+      cameFrom: (s: unknown) => { from = s; },
+    };
+    const lift = HOME_KEYS.find(k => matches(k, ctx.e, 'ArrowUp'))!;
+    lift.act(ctx as never);
+    expect(from).toBe(g.slots[1]);
+    expect(live.notes).toEqual([62, 65, 69]);
+  });
+});
