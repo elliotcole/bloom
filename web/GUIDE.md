@@ -1028,8 +1028,10 @@ It has its own keyboard; none of Bloom's keys apply there.
   selection it plays the selection and stops. shift-space starts two passes
   back, to hear a join.
 - **Selecting.** shift with any move. `s` selects the section the cursor is
-  in, from its flag to the next. `r` selects the run of passes round the
-  cursor that play the same bloom.
+  in, from its flag to the next. `w` selects the pass the cursor is in,
+  whole, and `r` the run of passes round it that play the same bloom (from
+  one bloom change to the next); in note mode each selects every note of
+  them.
 - **Note mode.** ↵ goes from passes to their notes, at the first onset of
   the cursor pass (a chord is one onset); a pass too narrow to see into is
   shown closer. ← → go by onset, straight on through the passes, and opt-← →

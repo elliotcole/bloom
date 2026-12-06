@@ -192,6 +192,17 @@ function selectCount(from: number, count: number): void {
   cursor = Math.max(0, passAt(passes(), noteAt));
 }
 
+/** The passes from `lo` to `hi` selected whole, even one (note mode: every note of them) */
+function selectPasses(lo: number, hi: number): void {
+  if (!edit) return;
+  const mine = passes();
+  following = false;
+  if (level === 'note') { selectNotes(mine[lo].at, mine[hi].end); return; }
+  anchor = lo;
+  cursor = hi;
+  win = showWin(win, mine[lo].at, mine[hi].end, edit.perf.length);
+}
+
 /** A stretch selected at either level */
 function selectStretch(from: number, to: number): void {
   if (level === 'note') selectNotes(from, to); else selectSpan(from, to);
@@ -761,17 +772,22 @@ const ed: Ed = {
     const words = `${kind === 'vels' ? 'velocities' : 'timing'} of what was copied (${values.length} onsets, over and over) on ${s.what}`;
     reshape({ op: kind, from: s.from, to: s.to, values, ...voiceOf() }, words);
   },
+  pass() {
+    if (!edit) return;
+    const p = passes()[cursor];
+    if (!p) return;
+    selectPasses(cursor, cursor);
+    say(level === 'note' ? `${stretch()?.what ?? ''}: the whole pass` : `pass ${cursor + 1}`);
+    refresh();
+  },
   run() {
     if (!edit) return;
     const mine = passes();
     if (!mine[cursor]) return;
     const [at, of] = sameBloomRun(mine, cursor);
-    following = false;
-    if (of === 1) { anchor = null; say('no pass either side has this bloom'); refresh(); return; }
-    anchor = cursor - at + 1;
-    cursor = anchor + of - 1;
-    win = showWin(win, mine[anchor].at, mine[cursor].end, edit.perf.length);
-    say(`${of} passes of the same bloom`);
+    const lo = cursor - at + 1;
+    selectPasses(lo, lo + of - 1);
+    say(of === 1 ? `pass ${lo + 1} alone: no pass either side has this bloom` : level === 'note' ? `${stretch()?.what ?? ''} of the same bloom` : `${of} passes of the same bloom`);
     refresh();
   },
   notes() {

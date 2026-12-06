@@ -10,6 +10,8 @@ export interface Ed {
   flagStep(dir: 1 | -1, extend: boolean): void;
   edge(dir: 1 | -1, extend: boolean): void;
   section(): void;
+  /** the pass the cursor is in, whole (note mode: every note of it) */
+  pass(): void;
   clear(): void;
   zoom(factor: number): void;
   whole(): void;
@@ -86,7 +88,8 @@ export const KEYS: Key[] = [
   { chord: ['⇧Home', '⌘⇧ArrowLeft'], level: 'pass', group: 'select', does: 'select back to the start', run: ed => ed.edge(-1, true) },
   { chord: ['⇧End', '⌘⇧ArrowRight'], level: 'pass', group: 'select', does: 'select on to the end', run: ed => ed.edge(1, true) },
   { chord: ['s'], level: 'pass', group: 'select', cue: 's section', does: 'select the section the cursor is in, flag to flag', run: ed => ed.section() },
-  { chord: ['r'], level: 'pass', group: 'select', does: 'select the run of passes round the cursor that play the same bloom', run: ed => ed.run() },
+  { chord: ['w'], group: 'select', cue: 'w r pass, run', cueAt: 'note', does: 'select the pass the cursor is in, whole (note mode: every note of it), so space plays it and stops', run: ed => ed.pass() },
+  { chord: ['r'], group: 'select', does: 'select the run of passes round the cursor that play the same bloom, from one bloom change to the next (note mode: every note of them)', run: ed => ed.run() },
   { chord: ['Escape'], level: 'pass', group: 'select', does: 'let the selection go', run: ed => ed.clear() },
 
   { chord: ['Enter'], level: 'pass', group: 'notes', cue: '↵ notes', does: 'note mode: the notes of the passes one onset (a chord is one) at a time, from the cursor pass\'s first', run: ed => ed.notes() },

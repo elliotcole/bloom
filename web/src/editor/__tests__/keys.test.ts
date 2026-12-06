@@ -29,6 +29,10 @@ describe('the keys', () => {
     expect(keyFor(press('Enter'))?.group).toBe('notes');
     expect(keyFor(press('Enter'), 'note')).toBeUndefined();
     expect(keyFor(press('s'), 'note')).toBeUndefined();   // sections are a pass-level thing
+    // the pass and the run round the cursor, at either level
+    for (const k of ['w', 'r']) expect(keyFor(press(k), 'note'), k).toBe(keyFor(press(k)));
+    expect(keyFor(press('w'))?.does).toMatch(/pass the cursor is in/);
+    expect(keyFor(press('r'))?.does).toMatch(/same bloom/);
     // the edits work at both
     for (const k of ['x', 'd', 'p', 't', 'v', '1', '2', '!', '@']) expect(keyFor(press(k), 'note'), k).toBe(keyFor(press(k)));
     expect(keyFor(press('k', { metaKey: true }), 'note')?.does).toMatch(/palette/);
