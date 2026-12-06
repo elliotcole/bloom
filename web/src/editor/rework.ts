@@ -96,6 +96,16 @@ function sameness(bloom: number, c: Clip): string {
 }
 
 /**
+ * The part of each pass from `from` up to `to` (a selection of notes): what the
+ * verbs work on when they work on notes rather than whole passes. Each piece
+ * keeps its pass's bloom, so its scale and ranges carry over; a piece
+ * reworked becomes a pass of its own, its pass either side of it as it was.
+ */
+export function piecesOf(passes: Pass[], from: number, to: number): Pass[] {
+  return passes.filter(s => s.end > from && s.at < to).map(s => ({ ...s, at: Math.max(s.at, from), end: Math.min(s.end, to) }));
+}
+
+/**
  * Verbs (`run`) on passes of a voice, as one op: each pass replaced by what
  * they make of it, the last first so the earlier ones are still where they
  * were. `blooms` is every bloom a pass can name; `voice`, the op's (none: every

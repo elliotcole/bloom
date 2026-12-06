@@ -6,7 +6,7 @@ import { take } from './fixture';
 import { Edit, apply, bloomList, liftTake, renderTake } from '../perf';
 import type { Op, Perf } from '../perf';
 import { clipOf } from '../ops';
-import { bloomOfClip, clipOfBloom, rework } from '../rework';
+import { bloomOfClip, clipOfBloom, piecesOf, rework } from '../rework';
 import { takeToMusicXML } from '../../io/musicxml';
 import type { Bloom } from '../../core/Bloom';
 import { BLOOM_COMMANDS } from '../../ui/bloomCommands';
@@ -93,6 +93,21 @@ describe('verbs on passes', () => {
     e.do(rework(one, bloomList(t4, one), one.passes[0], command('scramble'), 'scramble')!.op);
     e.undo();
     expect(e.perf).toEqual(one);
+  });
+});
+
+describe('verbs on selected notes', () => {
+  it('only the notes selected change, each pass\'s part of it worked with its own bloom', () => {
+    const [a, b] = one.passes[0];
+    const from = (a.at + a.end) / 2, to = (b.at + b.end) / 2;
+    const pieces = piecesOf(one.passes[0], from, to);
+    expect(pieces.map(s => [s.at, s.end, s.bloom])).toEqual([[from, a.end, a.bloom], [b.at, to, b.bloom]]);
+    const q = apply(one, rework(one, bloomList(t4, one), pieces, command('up1'), 'up1')!.op);
+    expect(sounds(one, from, to).length).toBeGreaterThan(1);
+    expect(sounds(q, from, to)).toEqual(sounds(one, from, to).map(([t, p, v]) => [t, (p as number) + 1, v]));
+    expect(sounds(q, 0, from)).toEqual(sounds(one, 0, from));
+    expect(sounds(q, to, one.length)).toEqual(sounds(one, to, one.length));
+    expect(q.length).toBeCloseTo(one.length, 6);
   });
 });
 

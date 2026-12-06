@@ -25,7 +25,7 @@ import type { Op, Pass, Perf, Voice } from './editor/perf';
 import { clipOf, clipPattern, onsetsIn } from './editor/ops';
 import type { Clip } from './editor/ops';
 import { nextOnset, onsetBefore, onsetFrom, onsetMembers, placeInPass, prevOnset } from './editor/notes';
-import { rework } from './editor/rework';
+import { piecesOf, rework } from './editor/rework';
 import { PREFILL_MAX, nowOf, numbers, pitchesOf } from './editor/typed';
 import { VerbPalette } from './editor/verbs';
 import { EditorView } from './editor/view';
@@ -448,21 +448,21 @@ const semis = (by: number) => `${by > 0 ? 'up' : 'down'} ${Math.abs(by) % 12 ===
 
 // ─── Bloom's verbs ──────────────────────────────────────────────────────────
 
-/** The passes ⌘k works on: the selection's (or the cursor's); in note mode, the note cursor's */
-let verbPasses: [number, number] = [0, 0];
+/** What ⌘k works on: the selected passes (or the cursor's), whole; in note mode, the selected notes (or the onset under the cursor) alone */
+let verbOn: { pieces: Pass[]; what: string; from: number } = { pieces: [], what: '', from: 0 };
 
 const verbs = new VerbPalette((run, names) => {
   if (!edit) return;
-  const mine = passes(), [lo, hi] = verbPasses, chosen = mine.slice(lo, hi + 1);
-  const label = `${names} on ${passWords(lo, hi)}`;
+  const { pieces, what, from } = verbOn;
+  const label = `${names} on ${what}`;
   player.stop();
   following = false;
   let done: ReturnType<typeof rework>;
-  try { done = rework(edit.perf, blooms(), chosen, run, label, voiceOf().voice); } catch (err) { say(`${names}: ${(err as Error).message}`); return; }
-  if (!done) { say(`${passWords(lo, hi)}: no notes to work on`); return; }
+  try { done = rework(edit.perf, blooms(), pieces, run, label, voiceOf().voice); } catch (err) { say(`${names}: ${(err as Error).message}`); return; }
+  if (!done) { say(`${what}: no notes to work on`); return; }
   edit.do(done.op);
-  say(`${label}${chosen.length > 1 ? ` (${done.kinds} kind${done.kinds === 1 ? '' : 's'})` : ''}${voiceWords(voiceOf())} · ⌘z undoes it`);
-  if (level === 'note') selectNotes(mine[lo].at, mine[lo].at);
+  say(`${label}${pieces.length > 1 ? ` (${done.kinds} kind${done.kinds === 1 ? '' : 's'})` : ''}${voiceWords(voiceOf())} · ⌘z undoes it`);
+  if (level === 'note') selectNotes(from, from);
   changed();
 });
 
@@ -647,7 +647,15 @@ const ed: Ed = {
   },
   verbs() {
     if (!edit || !passes().length) return;
-    verbPasses = level === 'note' ? [cursor, cursor] : selection();
+    const mine = passes();
+    if (level === 'note') {
+      const s = stretch();
+      if (!s) return;
+      verbOn = { pieces: piecesOf(mine, s.from, s.to), what: s.what, from: s.from };
+    } else {
+      const [lo, hi] = selection();
+      verbOn = { pieces: mine.slice(lo, hi + 1), what: passWords(lo, hi), from: mine[lo].at };
+    }
     verbs.open();
   },
   undo() {

@@ -1066,7 +1066,9 @@ It has its own keyboard; none of Bloom's keys apply there.
   up or back. With 16 onsets or fewer, `v`, `t` and `p` start with what the
   selection has now, to change rather than type out.
 - **Bloom's verbs.** cmd-K opens Bloom's own palette over the selected
-  passes (in note mode, the pass under the note cursor): `scramble`,
+  passes (in note mode, the selected notes alone, or the onset under the
+  cursor: each pass's part of them is worked with its pass's bloom and
+  becomes a pass of its own, the notes either side as they were): `scramble`,
   `up12`, `mirror.softer`, any of them. Each pass is made a bloom from what
   sounds in it, keeping its bloom's scale, key and ranges, the verbs run on
   it, and it comes back as notes in its place, as long as its new time list
