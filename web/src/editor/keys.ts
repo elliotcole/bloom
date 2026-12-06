@@ -102,7 +102,7 @@ export const KEYS: Key[] = [
   { chord: ['⇧ArrowLeft'], level: 'note', group: 'notes', cue: '⇧ select', does: 'select back an onset', run: ed => ed.noteStep(-1, true) },
   { chord: ['⇧ArrowRight'], level: 'note', group: 'notes', does: 'select on an onset', run: ed => ed.noteStep(1, true) },
   { chord: ['⌥⇧ArrowLeft'], level: 'note', group: 'notes', does: 'select back to the first onset of a pass', run: ed => ed.notePass(-1, true) },
-  { chord: ['⌥⇧ArrowRight'], level: 'note', group: 'notes', does: 'select on to the first onset of the next pass', run: ed => ed.notePass(1, true) },
+  { chord: ['⌥⇧ArrowRight'], level: 'note', group: 'notes', does: 'select on through the last onset of the pass (there already: of the next pass), not into the next', run: ed => ed.notePass(1, true) },
   { chord: ['Escape'], level: 'note', group: 'notes', cue: 'esc passes', does: 'let the note selection go; with none, back to passes', run: ed => ed.clear() },
 
   { chord: ['x', 'Backspace', 'Delete'], group: 'edit', cue: 'x delete', does: 'delete the selection (or the pass, or the onset, under the cursor) and close the gap. Two voices: from this voice alone', run: ed => ed.cut(false) },
@@ -128,8 +128,8 @@ export const KEYS: Key[] = [
   { chord: ['⌘z'], group: 'edit', cue: '⌘z undo', does: 'undo', run: ed => ed.undo() },
   { chord: ['⌘⇧z'], group: 'edit', does: 'redo', run: ed => ed.redo() },
 
-  { chord: ['ArrowUp'], group: 'view', cue: '↑ ↓ zoom', cueAt: 'pass', does: 'closer', run: ed => ed.zoom(0.5) },
-  { chord: ['ArrowDown'], group: 'view', does: 'wider', run: ed => ed.zoom(2) },
+  { chord: ['ArrowDown'], group: 'view', cue: '↓ ↑ zoom', cueAt: 'pass', does: 'closer', run: ed => ed.zoom(0.5) },
+  { chord: ['ArrowUp'], group: 'view', does: 'wider', run: ed => ed.zoom(2) },
   { chord: ['0'], group: 'view', does: 'the whole performance', run: ed => ed.whole() },
   { chord: ['Tab'], group: 'view', does: 'two voices: the other voice (from note mode, at pass level)', run: ed => ed.lane() },
   { chord: ['?'], group: 'view', cue: '? keys', does: 'these keys', run: ed => ed.help() },

@@ -24,7 +24,7 @@ import { Edit, bloomList, editFile, editIsOf, joined, liftTake, noteFrom, passAt
 import type { Op, Pass, Perf, Voice } from './editor/perf';
 import { clipOf, clipPattern, onsetsIn } from './editor/ops';
 import type { Clip } from './editor/ops';
-import { nextOnset, onsetBefore, onsetFrom, onsetMembers, placeInPass, prevOnset } from './editor/notes';
+import { nextOnset, onsetBefore, onsetFrom, onsetMembers, passEndOnset, placeInPass, prevOnset } from './editor/notes';
 import { piecesOf, rework } from './editor/rework';
 import { PREFILL_MAX, nowOf, numbers, pitchesOf } from './editor/typed';
 import { VerbPalette } from './editor/verbs';
@@ -826,6 +826,8 @@ const ed: Ed = {
   },
   notePass(dir, extend) {
     if (!edit) return;
+    // selecting on: through the last onset of this pass (or the next), not into the one after
+    if (extend && dir === 1) { const c = noteCursor(); if (c >= 0) noteTo(passEndOnset(edit.perf, lane, c), true); return; }
     const mine = passes(), here = passAt(mine, noteAt);
     // the first pass that way with notes in it
     for (let k = here + dir; k >= 0 && k < mine.length; k += dir) {

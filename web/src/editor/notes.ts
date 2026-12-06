@@ -77,3 +77,17 @@ export function placeInPass(p: Perf, v: Voice, i: number): { nth: number; of: nu
   }
   return { nth, of, pass };
 }
+
+/**
+ * Selecting on by pass: the last onset of the pass the onset at `i` is in, or,
+ * when `i` is that already, of the next pass with notes in it; so a selection
+ * runs through a pass's last note and never takes the next one's first (-1 none)
+ */
+export function passEndOnset(p: Perf, v: Voice, i: number): number {
+  const mine = p.passes[v], at = p.notes[i].at;
+  for (let k = Math.max(0, passAt(mine, at)); k < mine.length; k++) {
+    const last = onsetBefore(p, v, mine[k].end);
+    if (last >= 0 && p.notes[last].at >= mine[k].at && p.notes[last].at > at) return last;
+  }
+  return -1;
+}

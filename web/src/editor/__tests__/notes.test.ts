@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { take } from './fixture';
 import { Edit, apply, joined, liftTake } from '../perf';
 import type { Op, Perf } from '../perf';
-import { nextOnset, onsetBefore, onsetFrom, onsetMembers, onsetOf, placeInPass, prevOnset } from '../notes';
+import { nextOnset, onsetBefore, passEndOnset, onsetFrom, onsetMembers, onsetOf, placeInPass, prevOnset } from '../notes';
 import { nowOf, numbers, pitchOf, pitchesOf } from '../typed';
 import { onsetsIn } from '../ops';
 import { spellOctave } from '../../lib/numbers';
@@ -26,6 +26,15 @@ const two = liftTake(take(4, { other: true }));
 /** one, with a chord: a note 4 ms after the second, a fourth below it */
 const chord: Perf = { ...one, notes: [...one.notes.slice(0, 2), { ...one.notes[1], id: 99, at: 264, pitch: 59, vel: 40 }, ...one.notes.slice(2)] };
 const pitchesAt = (p: Perf) => p.notes.filter(n => n.voice === 0).map(n => n.pitch);
+
+describe('selecting on by pass', () => {
+  it('through the last onset of the pass, then of the next, never the next pass\'s first', () => {
+    const at = (ms: number) => one.notes[passEndOnset(one, 0, onsetFrom(one, 0, ms))].at;
+    expect(at(10)).toBe(760);        // first pass: notes 10 260 510 760, its last
+    expect(at(760)).toBe(1760);      // already there: the next pass's last, not its first (1010)
+    expect(passEndOnset(one, 0, onsetBefore(one, 0, Infinity))).toBe(-1);
+  });
+});
 
 describe('onsets, round the cursor', () => {
   it('a chord is one onset; the next and the one before go straight through the passes', () => {

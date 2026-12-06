@@ -1021,7 +1021,7 @@ It has its own keyboard; none of Bloom's keys apply there.
   same as the pass before, faint when only its other lists changed, heavier
   when some notes changed, and heaviest when most did.
 - **Moving.** ← → go by pass, opt-← → to where the bloom changes, `[` `]` to a
-  flag, `g` to a time or a pass number. ↑ ↓ show less or more of the clock;
+  flag, `g` to a time or a pass number. ↓ ↑ show less or more of the clock;
   `0` shows all of it. Clicking either strip puts the cursor there.
 - **Playing.** space plays from the cursor on the built-in piano, and the
   cursor goes with it; moving while it plays goes on from there. With a
@@ -1036,7 +1036,8 @@ It has its own keyboard; none of Bloom's keys apply there.
   the cursor pass (a chord is one onset); a pass too narrow to see into is
   shown closer. ← → go by onset, straight on through the passes, and opt-← →
   to the first onset of the pass before or after; shift with any of them
-  selects. esc lets a note selection go, and with none goes back to passes.
+  selects (shift-opt-→ selects on through the last onset of the pass, then
+  of the next, never taking the next pass's first). esc lets a note selection go, and with none goes back to passes.
   space plays from the note cursor (a selection: plays it and stops),
   shift-space from a little before. The foot says which onset of which pass
   it is, when, its pitches, its velocity and the gap to the next. Every edit
