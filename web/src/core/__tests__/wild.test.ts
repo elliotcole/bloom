@@ -161,4 +161,21 @@ describe('wildcards', () => {
     expect(readWild('vel', groupWords('80 (60 70)'), oneInt, int)).toMatch(/for the channels/);
     expect(readWild('chan', groupWords('(0 x)'), oneInt, int)).toMatch(/isn't a group/);
   });
+
+  it('a choice, (0|40): one of its values each time round; a range in brackets is the range', () => {
+    reseedWild(7);
+    const b = typed('100 (0|40) 80');
+    expect(b.wildOf('vel')).toEqual([null, { any: [0, 40] }, null]);
+    const picks = new Set(Array.from({ length: 60 }, (_, p) => b.valueAt('vel', 1 + p * 3)));
+    expect([...picks].sort((x, y) => x - y)).toEqual([0, 40]);
+    expect(chitLabelsOf(b, 'vel')).toEqual(['100', '(0|40)', '80']);
+    expect(bloomFromJSON(JSON.parse(JSON.stringify(bloomToJSON(b)))).wildOf('vel')).toEqual(b.wildOf('vel'));
+    expect(parseWild('20|30|50', int)).toEqual({ any: [20, 30, 50] });
+    expect(parseWild('(0-40)', int)).toEqual({ lo: 0, hi: 40 });
+    expect(parseWild('<30-60>', int)).toEqual({ lo: 30, hi: 60 });
+    expect(readWild('vel', groupWords('(0-40) 80'), oneInt, int)).toEqual({ values: [20, 80], spec: [{ lo: 0, hi: 40 }, null] });
+    // nudged in place: every choice moves with it
+    const c = b.clone(); c.velocities = [100, 10, 80];
+    expect(c.wildOf('vel')![1]).toEqual({ any: [10, 50] });
+  });
 });

@@ -120,7 +120,8 @@ export function bloomFromJSON(json: BloomJSON): Bloom {
   if (Array.isArray(json.accents) && json.accents.length && json.accents.every(x => typeof x === 'number' && x > 0)) b.accents = json.accents;
   if (json.wild && typeof json.wild === 'object') {
     const ok = (w: unknown) => w === null || w === '*' || (typeof w === 'object' && isNum((w as { lo: unknown }).lo) && isNum((w as { hi: unknown }).hi))
-      || (typeof w === 'object' && Array.isArray((w as { all: unknown }).all) && (w as { all: unknown[] }).all.length > 0 && (w as { all: unknown[] }).all.every(isNum));
+      || (typeof w === 'object' && Array.isArray((w as { all: unknown }).all) && (w as { all: unknown[] }).all.length > 0 && (w as { all: unknown[] }).all.every(isNum))
+      || (typeof w === 'object' && Array.isArray((w as { any: unknown }).any) && (w as { any: unknown[] }).any.length > 1 && (w as { any: unknown[] }).any.every(isNum));
     for (const k of WILD_KEYS) {
       const spec = json.wild[k];
       if (Array.isArray(spec) && spec.length === b.getList(k).length && spec.every(ok)) b.setWild(k, spec);

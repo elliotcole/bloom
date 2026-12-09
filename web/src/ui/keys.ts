@@ -23,8 +23,8 @@ import { formatFigures, parseFigures, FIGURE_TIMES } from '../lib/figures';
 import type { FigureTime, Figure } from '../lib/figures';
 import type { TyperField } from './listTyper';
 import { formatNoteVal, parseFloatList, parseNoteScalar, parseNoteToken, tokenizeNotes } from './bloomEditor';
-import { groupWords, readWild, wildText } from '../core/wild';
-import type { WildKey } from '../core/wild';
+import { WILD_KEYS, groupWords, readWild, wildText } from '../core/wild';
+import type { Wild, WildKey } from '../core/wild';
 import { spellOctave } from '../lib/numbers';
 import { playOnce, isLooping, updateLooper, isPulsing, updatePulsar, isGardenLooping, isGardenPulsing, beatsToMs, parkLooper, unparkLooper, setParkedBloom, isParkedLooping, stopParked, startParkedInStep, nextMeeting, } from '../audio/scheduler';
 import type { VizMode } from './theme';
@@ -1151,28 +1151,50 @@ export function createKeyHandler(state: KeyHandlerState) {
    */
   function typeTheSublist(m: ListMode, tag: string, sel: number[]): boolean {
     const k = LIST_OF_MODE[m];
-    /** the bloom with the list one value per note, and the selected events lifted out of it */
+    const wk = (WILD_KEYS as string[]).includes(k) ? k as WildKey : null;
+    /** the list's wildcards one place per note, as the list is looped out to the notes (null: none) */
+    const spread = (): (Wild | null)[] | null => {
+      const src = _working?.full ?? state.bloom, spec = wk ? src.wildOf(wk) : null;
+      if (!spec) return null;
+      const L = spec.length, n = src.notes.length;
+      return Array.from({ length: n }, (_, i) => spec[i % L]);
+    };
+    /** the bloom with the list one value per note, and the selected events lifted out of it, their wildcards with them */
     const lift = () => {
+      const all = spread();
       const full = snapshotOf(_working?.full ?? state.bloom);
       const n = full.notes.length;
       const list = full.getList(k);
       if (list.length !== n) {
         full.setList(k, Array.from({ length: n }, (_, i) => (list.length ? JSON.parse(JSON.stringify(list[i % list.length])) : 0)) as never);
       }
-      return { full, sub: extractSelection(full, sel) };
+      if (wk) full.setWild(wk, all);
+      const sub = extractSelection(full, sel);
+      if (wk) sub.setWild(wk, all && sub.getList(k).length === sel.length ? sel.map(i => all[i]) : null);
+      return { full, sub, all };
     };
     const count = sel.length;
     state.typeList!(`${MODE_NAME[m]}, ${count} selected:`, listAsText(lift().sub, m).text, text => {
-      const { full, sub } = lift();
+      const { full, sub, all } = lift();
       const worked = sub.snapshot();
-      const wildBefore = JSON.stringify(worked.wildCopy());
       const problem = listAsText(worked, m).set(text);
       if (problem) return problem;
-      if (JSON.stringify(worked.wildCopy()) !== wildBefore) return 'wildcards (* or 30-60) are typed on the whole list: esc the selection first';
       const got = worked.getList(k);
       if (!got.length) return 'type at least one value';
+      const typedSpec = wk ? worked.wildOf(wk) : null;
       worked.setList(k, Array.from({ length: count }, (_, i) => JSON.parse(JSON.stringify(got[i % got.length]))) as never);
-      state.bloom.import(mergeSelection(full, sel, sub, worked).bloom);
+      const merged = mergeSelection(full, sel, sub, worked).bloom;
+      // the wildcards: what was typed at the selected places (round and round, as the values), the rest as they were
+      if (wk) {
+        const n = merged.notes.length, at = new Map(sel.map((i, j) => [i, j]));
+        if (merged.getList(k).length === n) {
+          merged.setWild(wk, Array.from({ length: n }, (_, i) => {
+            const j = at.get(i);
+            return j === undefined ? all?.[i] ?? null : typedSpec?.[j % typedSpec.length] ?? null;
+          }));
+        } else if (typedSpec) return 'wildcards on a selection need the list one value per note';
+      }
+      state.bloom.import(merged);
       const msg = `${tag} typed onto ${count} selected: ${listAsText(worked, m).text}`;
       status(msg);
       refresh(msg, false);
