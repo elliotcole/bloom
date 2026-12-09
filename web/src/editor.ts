@@ -296,6 +296,7 @@ function noteWords(perf: Perf, voice: string): string {
     stamp(at, true),
     here.map(n => spellOctave(n.pitch)).sort().join(' '),
     `vel ${Math.max(...here.map(n => n.vel))}`,
+    `ch ${[...new Set(here.map(n => n.chan))].sort((a, b) => a - b).join(' ')}`,
     next >= 0 ? `next in ${((perf.notes[next].at - at) / 1000).toFixed(3)} s` : 'the last',
   ].join(' · ');
 }
