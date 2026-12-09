@@ -490,6 +490,16 @@ export const SELECT_KEYS: ModeKey<SelectCtx>[] = [
     },
   },
   deepen(['l', 'L'], ['vel', 'vel'], ['loudest', 'softest']),
+  {
+    // L leaves rests out (the softest note you hear); these are them: silenced notes, to bring back with a velocity
+    key: '.', label: 'the rests (velocity 0): to bring back, type them a velocity',
+    act: c => {
+      const fixed = c.fixed();
+      const sel = c.values('vel').flatMap((v, i) => (v <= 0 && !fixed.includes(i) ? [i] : []));
+      if (!sel.length) { c.status('[select] no rests: every note sounds'); return; }
+      c.set(sel, 'the rests');
+    },
+  },
   deepen(['h', 'H'], ['high', 'low'], ['highest', 'lowest']),
   deepen(['d', 'D'], ['time', 'time'], ['longest', 'shortest']),
   { key: 'x', label: 'the selection becomes pins, ready for another', act: c => c.toPins() },

@@ -651,7 +651,8 @@ its own, one on/off per event, and the keys are the list verbs:
 | `a` / `z` | all / none |
 | `e` | every Nth event (asks N); `9` `0` then move it along |
 | `o` | every note of the selected notes' pitch classes, in any octave (a chord counts if any of its notes does) |
-| `l` / `L` | the loudest / softest: every event at that level; pressed again, the next level too |
+| `l` / `L` | the loudest / softest: every event at that level; pressed again, the next level too. A rest (velocity 0) isn't the softest note, so `L` leaves rests out |
+| `.` | the rests (velocity 0): silent notes, such as those the editor silenced, to bring back by giving them a velocity (`v`, then a value) |
 | `h` / `H` | the highest / lowest, the same way |
 | `d` / `D` | the longest / shortest |
 | `x` / `X` | the selection becomes pins, ready for another / the pins become the selection |
