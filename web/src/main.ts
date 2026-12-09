@@ -11,7 +11,9 @@ import { stopAll, setBpm, getBpm, silence } from './audio/scheduler';
 import { ClockFollower, setTimebase } from './audio/clockSync';
 import { setFigureSlots } from './lib/figures';
 import { loadSynth, pianoOutput, setVelocityCeiling, setReverbMix, setReverbDecay } from './audio/synth';
-import { saveGarden, loadGarden, autosaveGarden, peekAutosave, restoreAutosave, sessionNow, restoreSession, pauseAutosave } from './io/garden-io';
+import { saveGarden, loadGarden, autosaveGarden, peekAutosave, restoreAutosave, sessionNow, restoreSession, pauseAutosave, bloomFromJSON, bloomToJSON } from './io/garden-io';
+import { channel, tabId } from './lib/roundTrip';
+import type { Anchor } from './lib/roundTrip';
 import {
   initTakes, armTake, stopTake, pauseTake, resumeTake, playTake, seekTake, stopPlaying, takePhase, lastTake, takeElapsed, saveTakeFile, saveTakeScore, loadTakeFile, clock as hms,
   takeShown, takeGarden, takeLit, takeDark, takeAnimate, takeOtherShown, takeOtherLit, takeOtherDark,
@@ -263,6 +265,46 @@ async function main() {
   document.getElementById('merge-garden')?.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); mergeGarden(); });
   document.getElementById('curdle-bloom')?.addEventListener('click', (e) => { (e.currentTarget as HTMLElement).blur(); curdle(); });
   keyRefresh = keysRefresh;
+
+  // ─── The round trip with the editor (lib/roundTrip.ts) ─────────────────────
+  // The editor's e sends a stretch of a take here as a new slot, lifted; cmd-shift-E sends the bloom back to go in its place.
+  const ME = tabId('bloom.tab');
+  let fromEditor: { anchor: Anchor; editor: string } | null = null;
+  let awaitingEditor: ReturnType<typeof setTimeout> | null = null;
+  let seenAt = Date.now();
+  const trip = channel(m => {
+    if (m.kind === 'who') trip?.post({ kind: 'bloom', from: ME, at: seenAt });
+    else if (m.kind === 'took' && m.to === ME) {
+      if (awaitingEditor) { clearTimeout(awaitingEditor); awaitingEditor = null; }
+      display.setStatus(m.words);
+    } else if (m.kind === 'open' && m.to === ME) {
+      if (takePhase() === 'playing') { display.setStatus('a take is playing: the editor\'s stretch can come when it stops'); return; }
+      let b: Bloom;
+      try { b = bloomFromJSON(m.bloom); } catch (err) { display.setStatus(`what the editor sent isn't a bloom: ${(err as Error).message}`); return; }
+      if (garden.current) garden.newAfter();
+      garden.save(b);
+      bloom.import(b);
+      fromEditor = { anchor: m.anchor, editor: m.from };
+      clearPins();
+      clearSelection();
+      keysRefresh(`from the editor: ${m.anchor.what}, slot [${garden.index}] · cmd-shift-E sends it back`, false);
+      window.focus();
+    }
+  });
+  const here = () => { seenAt = Date.now(); trip?.post({ kind: 'bloom', from: ME, at: seenAt }); };
+  here();
+  window.addEventListener('focus', here);
+  window.addEventListener('pagehide', () => trip?.post({ kind: 'bloom-gone', from: ME }));
+  window.addEventListener('keydown', e => {
+    if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e' || Overlay.anyOpen()) return;
+    e.preventDefault();
+    if (!fromEditor || !trip) { display.setStatus('nothing came from the editor to send back: e in the editor sends a stretch here'); return; }
+    const what = fromEditor.anchor.what;
+    trip.post({ kind: 'back', from: ME, to: fromEditor.editor, bloom: bloomToJSON(bloom), anchor: fromEditor.anchor });
+    display.setStatus(`sending ${what} back to the editor…`);
+    if (awaitingEditor) clearTimeout(awaitingEditor);
+    awaitingEditor = setTimeout(() => { awaitingEditor = null; display.setStatus(`no editor answered for ${what}: is the tab it came from still open?`); }, 2000);
+  });
   // while a take plays, clicks on the picture don't change the bloom
   const unlessPlaying = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (takePhase() !== 'playing') f(...a); };
   viz.onNodeClick = unlessPlaying(togglePin);

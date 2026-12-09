@@ -17,6 +17,9 @@ import { getState, initMidi, onOutputChange, registerVirtualOutput } from './aud
 import { isLoaded, loadSynth, pianoOutput } from './audio/synth';
 import { connectHelper } from './audio/tuningOut';
 import type { BloomJSON } from './io/garden-io';
+import { bloomFromJSON, bloomToJSON } from './io/garden-io';
+import { channel, tabId } from './lib/roundTrip';
+import type { Anchor } from './lib/roundTrip';
 import { takeToMusicXML } from './io/musicxml';
 import { spellOctave } from './lib/numbers';
 import { Overlay } from './ui/overlay';
@@ -25,7 +28,7 @@ import type { Op, Pass, Perf, Voice } from './editor/perf';
 import { clipOf, onsetsIn } from './editor/ops';
 import type { Clip } from './editor/ops';
 import { nextOnset, onsetBefore, onsetFrom, onsetMembers, passEndOnset, placeInPass, prevOnset } from './editor/notes';
-import { piecesOf, rework } from './editor/rework';
+import { bloomOfClip, clipOfBloom, piecesOf, rework } from './editor/rework';
 import { ROWS, clipRow, rowOf, rowValues } from './editor/rows';
 import type { Row } from './editor/rows';
 import { PREFILL_MAX, numbers } from './editor/typed';
@@ -474,6 +477,79 @@ function pasteRow(row: Row): void {
   reshape(row.op(s.from, s.to, values, voiceOf().voice), `the ${row.name} of what was copied (${values.length} onsets, over and over) on ${s.what}`);
 }
 
+// ─── The round trip to Bloom (lib/roundTrip.ts) ────────────────────────────
+
+const ME = tabId('bloom.editorTab');
+/** The Bloom tabs open, by id: when each was last opened or focused */
+const bloomTabs = new Map<string, number>();
+/** A stretch waiting for a Bloom tab to open */
+let waiting: { bloom: BloomJSON; anchor: Anchor } | null = null;
+
+const trip = channel(m => {
+  switch (m.kind) {
+    case 'bloom':
+      bloomTabs.set(m.from, m.at);
+      if (waiting) { trip?.post({ kind: 'open', from: ME, to: m.from, ...waiting }); waiting = null; }
+      break;
+    case 'bloom-gone': bloomTabs.delete(m.from); break;
+    case 'editor': if (m.from !== ME) { trip?.post({ kind: 'editor-too', from: ME, to: m.from }); twoEditors(); } break;
+    case 'editor-too': if (m.to === ME) twoEditors(); break;
+    case 'back': if (m.to === ME) takeBack(m.bloom, m.anchor, m.from); break;
+  }
+});
+trip?.post({ kind: 'editor', from: ME });
+trip?.post({ kind: 'who', from: ME });
+
+function twoEditors(): void {
+  say('another editor tab is open: both keep their edit in the same place in the browser, so the one changed last wins. Keep one open');
+}
+
+/** The selection (or the pass, or the onset, under the cursor) to Bloom, as one bloom */
+function toBloom(): void {
+  if (!edit || !take) return;
+  const s = stretch();
+  if (!s) return;
+  const v = voiceOf().voice, os = onsetsIn(edit.perf, s.from, s.to, v);
+  if (!os.length) { say(`${s.what}: no notes to send`); return; }
+  const notes = os.flat().map(i => edit!.perf.notes[i]);
+  const first = notes[0], last = notes.reduce((a, n) => (n.at >= a.at ? n : a), first);
+  const pass = passes()[Math.max(0, passAt(passes(), s.from))];
+  const b = bloomOfClip(blooms()[pass.bloom], clipOf(edit.perf, s.from, s.to, lane));
+  if (!b) return;
+  if (!b.name) b.name = `editor: ${s.what}`;
+  const anchor: Anchor = {
+    take: take.recordedAt, ...(v === undefined ? {} : { voice: v }), first: first.id, last: last.id,
+    lead: s.from - first.at, tail: s.to - last.at, times: [...b.timeIntervals], pass: pass.id, what: s.what,
+  };
+  const msg = { bloom: bloomToJSON(b), anchor };
+  const to = [...bloomTabs].sort((x, y) => y[1] - x[1])[0]?.[0];
+  if (to) { trip?.post({ kind: 'open', from: ME, to, ...msg }); say(`${s.what} sent to Bloom, as a new slot: ⌘⇧E there sends it back`); return; }
+  // no Bloom tab: open one (now, while the key is down, or the browser blocks it); it says when it's ready
+  waiting = msg;
+  window.open('/', '_blank');
+  say(`${s.what}: opening Bloom, it arrives as a new slot · ⌘⇧E there sends it back`);
+}
+
+/** A bloom back from Bloom, in place of the stretch it was made from */
+function takeBack(json: BloomJSON, a: Anchor, from: string): void {
+  const answer = (words: string) => { say(words); trip?.post({ kind: 'took', from: ME, to: from, words }); };
+  if (!edit || !take || take.recordedAt !== a.take) { answer(`the editor hasn't the take ${a.what} came from open`); return; }
+  const p = edit.perf, f = p.notes.find(n => n.id === a.first), l = p.notes.find(n => n.id === a.last);
+  if (!f || !l || l.at < f.at) { answer(`${a.what} isn't in the editor as it was any more (its notes were cut or replaced): nothing done`); return; }
+  const at = f.at + a.lead, to = l.at + a.tail, voice: Voice = a.voice ?? 0;
+  let b;
+  try { b = bloomFromJSON(json); } catch (err) { answer(`what came back isn't a bloom: ${(err as Error).message}`); return; }
+  if (!b.notes.length) { answer('what came back has no notes: nothing done'); return; }
+  const clip = clipOfBloom(b, clipOf(p, at, to, voice), a.pass, a.times);
+  player.stop();
+  following = false;
+  if (a.voice !== undefined) lane = a.voice;
+  edit.do({ op: 'insert', at, to, clip, ...(a.voice === undefined ? {} : { voice: a.voice }) });
+  selectStretch(at, at + clip.length);
+  changed();
+  answer(`${a.what} back from Bloom, in its place${Math.abs(clip.length - (to - at)) > 50 ? `: ${lasting(Math.abs(clip.length - (to - at)))} ${clip.length > to - at ? 'longer' : 'shorter'}` : ''} · ⌘z undoes it`);
+}
+
 // ─── What the keys do ───────────────────────────────────────────────────────
 
 const ed: Ed = {
@@ -726,6 +802,7 @@ const ed: Ed = {
     say(`written as a score: ${xml.split('<measure ').length - 1} bars`);
   },
   help() { helpEl.hidden = !helpEl.hidden; },
+  toBloom() { toBloom(); },
   hue() {
     byVel = !byVel;
     say(byVel ? 'notes coloured by velocity: soft blue to loud red · h by channel again' : 'notes coloured by channel · h by velocity');

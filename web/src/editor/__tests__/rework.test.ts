@@ -96,6 +96,24 @@ describe('verbs on passes', () => {
   });
 });
 
+describe('back as Bloom plays it', () => {
+  it('the notes its intervals add, a group of channels, and a rest kept silent', () => {
+    const s = one.passes[0][1], was = clipOf(one, s.at, s.end, 0);
+    const b = bloomOfClip(bloomList(t4, one)[s.bloom], was)!;
+    b.intervals = [7, 0, 0, 0];                 // a fifth above the first note
+    b.velocities = [...b.velocities]; b.velocities[1] = 0;   // the second a rest
+    b.setWild('chan', null); b.chans = [0];
+    const back = clipOfBloom(b, was, s.id, [...b.timeIntervals]);
+    const at0 = back.notes.filter(n => n.ix === 0).map(n => n.pitch).sort((x, y) => x - y);
+    expect(at0).toEqual([60, 67]);
+    expect(back.notes.filter(n => n.ix === 1).map(n => n.vel)).toEqual([0]);
+    expect(back.length).toBeCloseTo(was.length, 6);
+    const g = bloomOfClip(bloomList(t4, one)[s.bloom], was)!;
+    g.chans = [2, 0, 0, 0]; g.setWild('chan', [{ all: [2, 3] }, null, null, null]);
+    expect(clipOfBloom(g, was, s.id).notes.filter(n => n.ix === 0).map(n => n.chan)).toEqual([2, 3]);
+  });
+});
+
 describe('verbs on selected notes', () => {
   it('only the notes selected change, each pass\'s part of it worked with its own bloom', () => {
     const [a, b] = one.passes[0];

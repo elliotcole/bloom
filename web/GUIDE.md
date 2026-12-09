@@ -1092,6 +1092,22 @@ It has its own keyboard; none of Bloom's keys apply there.
   with no repeats, each pass is its own. It is one edit, which one cmd-Z
   takes back. A reworked pass names the bloom it now plays, which goes with
   it into a take written out (its picture in Bloom) and a score (its key).
+- **Into Bloom and back.** `e` sends the selection (or the pass, or the
+  onset, under the cursor) to Bloom as one bloom: a stretch of several
+  passes comes as one long bloom, its onsets in turn, with the scale and
+  ranges of the bloom its first pass played. It arrives in the Bloom tab
+  as a new garden slot after the one you're on, lifted, named after where
+  it came from (a Bloom tab opens if there's none). Work on it with all of
+  Bloom: select mode, pins, the verbs, typed lists, wildcards, channel
+  groups, intervals, figures. cmd-shift-E in Bloom sends the bloom as it is
+  then back, and it takes the stretch's place as one edit (cmd-Z undoes
+  it). It comes back as Bloom plays it: the notes its intervals add and its
+  figures sound, a rest comes back silent and kept (velocity 0), and a time
+  you didn't change keeps its onset exactly, with each note as long as it
+  was. The stretch is found again by its notes, so edits elsewhere in the
+  meantime don't matter; if its own notes were cut or replaced, nothing is
+  done. Two editor tabs on the same browser keep their edits in the same
+  place, so the editor says when a second one opens.
 - **Copy and paste.** cmd-C copies the selection of the lane you're in,
   cmd-X copies and deletes it. cmd-V puts it in before the cursor and moves
   what follows on; with a selection, in its place. shift-cmd-V then a row's

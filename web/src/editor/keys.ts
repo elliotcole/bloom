@@ -30,6 +30,8 @@ export interface Ed {
   exportTake(): void;
   exportScore(): void;
   help(): void;
+  /** the selection to Bloom to work on; it comes back in its place */
+  toBloom(): void;
   /** the notes coloured by velocity, or by channel again */
   hue(): void;
   /** loudness or pace as a shape over the selection, typed in */
@@ -75,7 +77,7 @@ export const KEYS: Key[] = [
   { chord: ['⇧space'], level: 'pass', group: 'move', does: 'play from two passes before the cursor, to hear a join', run: ed => ed.play(true) },
   { chord: ['ArrowLeft'], level: 'pass', group: 'move', cue: '← → pass', does: 'the pass before', run: ed => ed.step(-1, false) },
   { chord: ['ArrowRight'], level: 'pass', group: 'move', does: 'the next pass', run: ed => ed.step(1, false) },
-  { chord: ['⌥ArrowLeft'], level: 'pass', group: 'move', cue: '⌥← → bloom changes', does: 'back to where the bloom last changed', run: ed => ed.seam(-1, false) },
+  { chord: ['⌥ArrowLeft'], level: 'pass', group: 'move', cue: '⌥← → changes', does: 'back to where the bloom last changed', run: ed => ed.seam(-1, false) },
   { chord: ['⌥ArrowRight'], level: 'pass', group: 'move', does: 'on to where the bloom next changes', run: ed => ed.seam(1, false) },
   { chord: ['['], level: 'pass', group: 'move', cue: '[ ] flags', does: 'the flag before', run: ed => ed.flagStep(-1, false) },
   { chord: [']'], level: 'pass', group: 'move', does: 'the next flag', run: ed => ed.flagStep(1, false) },
@@ -125,8 +127,9 @@ export const KEYS: Key[] = [
   { chord: ['2'], group: 'edit', does: 'up a semitone', run: ed => ed.transpose(1) },
   { chord: ['!'], group: 'edit', does: 'down an octave', run: ed => ed.transpose(-12) },
   { chord: ['@'], group: 'edit', does: 'up an octave', run: ed => ed.transpose(12) },
+  { chord: ['e'], group: 'edit', cue: 'e Bloom', does: 'send the selection (or the pass, or the onset, under the cursor) to Bloom as one bloom, a new garden slot, to work on with all of Bloom; ⌘⇧E there sends it back in its place, as one edit', run: ed => ed.toBloom() },
   { chord: ['⌘k'], group: 'edit', cue: '⌘k verbs', does: 'Bloom\'s palette on the selected passes, each made a bloom and back; passes that sound the same come out the same. Note mode: on the selected notes alone (or the onset under the cursor)', run: ed => ed.verbs() },
-  { chord: ['⌘c'], group: 'edit', cue: '⌘c ⌘v copy, paste', cueAt: 'pass', does: 'copy the selection (or the pass under the cursor) of this voice', run: ed => ed.copy(false) },
+  { chord: ['⌘c'], group: 'edit', cue: '⌘c ⌘v copy', cueAt: 'pass', does: 'copy the selection (or the pass under the cursor) of this voice', run: ed => ed.copy(false) },
   { chord: ['⌘x'], group: 'edit', does: 'copy it, then delete it', run: ed => ed.copy(true) },
   { chord: ['⌘v'], group: 'edit', does: 'put what was copied in before the cursor; with a selection, in its place', run: ed => ed.paste() },
   { chord: ['⌘⇧v'], group: 'edit', does: 'one row of what was copied over the selection, over and over: then its key, p t v c 5 or T', run: ed => ed.pasteRow() },

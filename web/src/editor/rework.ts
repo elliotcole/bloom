@@ -49,17 +49,20 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); retu
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
 
 /**
- * A bloom's lists back as notes, in place of the clip `was` of the pass numbered `id`:
- * the first onset where it was, the rest by the time list (the pass ends at its
- * sum); each note as long as the note at its place was (else the pass's usual
- * length); a chord that kept its size keeps its proportions of loudness. The
- * pass names the bloom, which comes with the clip.
+ * A bloom back as notes, in place of the clip `was` of the pass numbered `id`,
+ * sounding as Bloom would play it (soundsAt: its accents, wildcards, channel
+ * groups, the notes its intervals add, its figures): the first onset where it
+ * was, the rest by the flow of its steps (the pass ends at their sum). A note
+ * as long as the note at its place was (else the pass's usual length); a
+ * chord that kept its size keeps its proportions of loudness; what the
+ * intervals and figures add lasts as Bloom holds it. A rest (velocity 0)
+ * comes back as notes at velocity 0: silent, and kept. The pass names the
+ * bloom, which comes with the clip.
  */
 export function clipOfBloom(b: Bloom, was: Clip, id: number, timesWere?: number[]): Clip {
   const old = onsetNotes(was);
   const lead = old.length ? startOf(old[0]) : 0;
   const usual = median(was.notes.map(n => n.dur));
-  const vl = b.velocities.length, tl = b.timeIntervals.length, cl = b.chans.length;
   const notes: ClipNote[] = [];
   // a time the verbs left alone keeps its onset exactly as this pass had it: a bloom's times are
   // seconds, and rounded, and passes worked as one differ by a few ms. `timesWere`: the bloom's
@@ -67,24 +70,32 @@ export function clipOfBloom(b: Bloom, was: Clip, id: number, timesWere?: number[
   const was0 = old.map(startOf);
   const gapWas = (k: number) => (timesWere ? timesWere[k] * 1000 : (k + 1 < was0.length ? was0[k + 1] : was.length) - was0[k]);
   let t = lead, untouched = true;
-  b.notes.forEach((v, k) => {
+  b.notes.forEach((_, k) => {
     if (untouched && k < was0.length) t = was0[k];
-    const ps = (Array.isArray(v) ? (v as unknown[]).flat(Infinity) as number[] : [v as number]).map(p => clamp(p, 0, 127)).sort((x, y) => x - y);
-    const vel = clamp(vl ? b.velocities[k % vl] : 80, 1, 127);
-    const chan = cl ? b.chans[k % cl] : old[k]?.[0].chan ?? 0;
     const then = old[k], top = then ? Math.max(...then.map(n => n.vel), 1) : 1;
-    const kept = then && then.length === ps.length;
-    ps.forEach((pitch, i) => {
-      const like = then?.[Math.min(i, then.length - 1)];
-      notes.push({
-        at: t, dur: like ? like.dur : usual, pitch, chan, ix: k, pass: id,
-        vel: kept && ps.length > 1 ? clamp((vel * then[i].vel) / top, 1, 127) : vel,
+    for (const s of b.soundsAt(k, k, b.legato, b.sustain, true)) {
+      const ps = s.notes.map(p => clamp(p, 0, 127)).sort((x, y) => x - y);
+      const vel = s.vel <= 0 ? 0 : clamp(s.vel, 1, 127);
+      const at = t + s.at * 1000;
+      if (s.added || s.figure) {
+        for (const pitch of ps) notes.push({ at, dur: Math.max(1, s.gate * 1000), pitch, chan: s.chan, ix: k, pass: id, vel });
+        continue;
+      }
+      // the note itself (on each channel of a group)
+      const kept = then && then.length === ps.length;
+      ps.forEach((pitch, i) => {
+        const like = then?.[Math.min(i, then.length - 1)];
+        notes.push({
+          at, dur: like ? like.dur : usual, pitch, chan: s.chan, ix: k, pass: id,
+          vel: vel > 0 && kept && ps.length > 1 ? clamp((vel * then[i].vel) / top, 1, 127) : vel,
+        });
       });
-    });
-    const gap = Math.max(0, (tl ? b.timeIntervals[k % tl] : 0.25) * 1000);
+    }
+    const gap = Math.max(0, b.stepAt(k, k) * 1000);
     if (untouched && !(k < was0.length && k < (timesWere?.length ?? Infinity) && Math.abs(gap - gapWas(k)) < 0.01)) untouched = false;
     t += gap;
   });
+  notes.sort((x, y) => x.at - y.at);
   const length = untouched && b.notes.length === was0.length ? was.length : t > 0 ? t : was.length;
   return { length, notes, passes: [{ id, at: 0, end: length, bloom: clipBloom(0) }], blooms: [bloomToJSON(b)] };
 }
