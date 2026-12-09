@@ -1024,7 +1024,10 @@ It has its own keyboard; none of Bloom's keys apply there.
   when some notes changed, and heaviest when most did.
 - **Moving.** ← → go by pass, opt-← → to where the bloom changes, `[` `]` to a
   flag, `g` to a time or a pass number. ↓ ↑ show less or more of the clock;
-  `0` shows all of it. Clicking either strip puts the cursor there.
+  `0` shows all of it. Clicking either strip puts the cursor there. Under
+  the notes, a lane of bars shows each note's velocity (as in Ableton's
+  velocity lane); `h` colours the notes by velocity, soft blue to loud red,
+  instead of by channel, and again back.
 - **Playing.** space plays from the cursor on the built-in piano, and the
   cursor goes with it; moving while it plays goes on from there. With a
   selection it plays the selection and stops. shift-space starts two passes

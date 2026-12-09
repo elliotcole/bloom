@@ -30,6 +30,8 @@ export interface Ed {
   exportTake(): void;
   exportScore(): void;
   help(): void;
+  /** the notes coloured by velocity, or by channel again */
+  hue(): void;
   /** loudness or pace as a shape over the selection, typed in */
   shape(kind: 'loud' | 'pace'): void;
   /** a row of the selection (its pitches, times, velocities, channels, intervals or lengths) typed, beginning as it is */
@@ -134,6 +136,7 @@ export const KEYS: Key[] = [
   { chord: ['ArrowDown'], group: 'view', cue: '↓ ↑ zoom', cueAt: 'pass', does: 'closer', run: ed => ed.zoom(0.5) },
   { chord: ['ArrowUp'], group: 'view', does: 'wider', run: ed => ed.zoom(2) },
   { chord: ['0'], group: 'view', does: 'the whole performance', run: ed => ed.whole() },
+  { chord: ['h'], group: 'view', does: 'colour the notes by velocity (soft blue to loud red), or by channel again', run: ed => ed.hue() },
   { chord: ['Tab'], group: 'view', does: 'two voices: the other voice (from note mode, at pass level)', run: ed => ed.lane() },
   { chord: ['?'], group: 'view', cue: '? keys', does: 'these keys', run: ed => ed.help() },
 

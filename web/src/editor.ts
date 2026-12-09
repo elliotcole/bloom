@@ -66,6 +66,7 @@ let sounding: TakeFile | null = null;   // the edited performance as a take, mad
 let savedOps = 0;                    // how many operations the last saved file had
 let kept: TakeFile | null = null;    // Bloom's last take, offered while nothing's open
 let clip: Clip | null = null;        // what ⌘c and ⌘x took, for ⌘v (this page's own, not the system's)
+let byVel = false;   // the notes coloured by velocity rather than channel (h)
 const typed: Record<string, string> = {};   // the last typed for each verb, to begin the next with
 
 const passes = (): Pass[] => (edit ? edit.perf.passes[lane] : []);
@@ -232,7 +233,7 @@ function paint(): void {
     win = showWin(win, playhead, playhead + win.span * 0.1, edit.perf.length);
     refresh();
   }
-  const scene: Scene = { perf: edit.perf, blooms: blooms(), win, lane, cursor, anchor: level === 'note' ? null : anchor, playhead, note: noteMark() };
+  const scene: Scene = { perf: edit.perf, blooms: blooms(), win, lane, cursor, anchor: level === 'note' ? null : anchor, playhead, note: noteMark(), byVel };
   view.draw(scene);
   words();
 }
@@ -725,6 +726,11 @@ const ed: Ed = {
     say(`written as a score: ${xml.split('<measure ').length - 1} bars`);
   },
   help() { helpEl.hidden = !helpEl.hidden; },
+  hue() {
+    byVel = !byVel;
+    say(byVel ? 'notes coloured by velocity: soft blue to loud red · h by channel again' : 'notes coloured by channel · h by velocity');
+    refresh();
+  },
   shape(kind) {
     if (!edit) return;
     const s = stretch();

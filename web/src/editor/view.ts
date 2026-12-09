@@ -21,6 +21,8 @@ export interface Scene {
   anchor: number | null;    // the other end of a selection
   playhead: number | null;  // ms, while playing
   note?: NoteMark | null;   // note mode
+  /** the notes coloured by velocity (soft blue to loud red) rather than by channel */
+  byVel?: boolean;
 }
 
 /** Note mode: the onset under the note cursor (its notes, and up to the next), and the notes selected */
@@ -30,13 +32,17 @@ const BG = '#0a0a0f';
 const ink = (a: number) => `rgba(200,206,228,${a})`;
 const gold = (a: number) => `rgba(236,200,120,${a})`;
 const flagInk = (a: number) => `rgba(240,140,104,${a})`;
-/** a silenced note (velocity 0, kept to bring back) only faintly */
-const noteInk = (n: Note, a = 1) => `hsla(${(205 + n.chan * 22.5) % 360},72%,${38 + (n.vel / 127) * 40}%,${n.vel > 0 ? a : a * 0.25})`;
+/** A note's colour: its channel's hue, lighter the louder; or (byVel) its velocity, soft blue to loud red. A silenced note (velocity 0, kept to bring back) only faintly */
+const noteInk = (n: Note, a = 1, byVel = false) => (byVel
+  ? `hsla(${240 - (n.vel / 127) * 240},85%,${45 + (n.vel / 127) * 15}%,${n.vel > 0 ? a : a * 0.25})`
+  : `hsla(${(205 + n.chan * 22.5) % 360},72%,${38 + (n.vel / 127) * 40}%,${n.vel > 0 ? a : a * 0.25})`);
 const FONT = "10px Monaco, Menlo, Consolas, monospace";
 
 const GUTTER = 36;       // left of both strips: what each row is
 const FLAGS_H = 15;
 const PACE_H = 24, LOUD_H = 24, RULER_H = 15, GAP = 12;
+/** the velocity lane under each voice's notes, and the space above it */
+const VEL_H = 76, VEL_GAP = 8;
 
 export class EditorView {
   private canvas: HTMLCanvasElement;
@@ -46,6 +52,7 @@ export class EditorView {
   private dpr = 1;
   private whole: HTMLCanvasElement | null = null;
   private wholeOf: Perf | null = null;
+  private wholeByVel = false;
   private lo = 36;
   private hi = 96;
   private seams = new Map<string, 0 | 1 | 2 | 3>();
@@ -72,13 +79,14 @@ export class EditorView {
   stripWidth(): number { return this.plotW(); }
   private bandH(voices: number): number { return voices === 2 ? 44 : 64; }
   private wholeH(voices: number): number { return FLAGS_H + this.bandH(voices) * voices + PACE_H + LOUD_H + RULER_H; }
-  /** The passes strip: each voice's lane, top and height */
-  private lanes(voices: number): { top: number; height: number }[] {
+  /** The passes strip: each voice's lane, its notes (top, height) and under them its velocities (velTop, to bottom) */
+  private lanes(voices: number): { top: number; height: number; velTop: number; bottom: number }[] {
     const top = this.wholeH(voices) + GAP + FLAGS_H;
-    const height = Math.max(40, this.h - top - RULER_H - 4);
-    if (voices === 1) return [{ top, height }];
-    const each = (height - 8) / 2;
-    return [{ top, height: each }, { top: top + each + 8, height: each }];
+    const all = Math.max(40 + VEL_H + VEL_GAP, this.h - top - RULER_H - 4);
+    const one = (t: number, h: number) => ({ top: t, height: h - VEL_H - VEL_GAP, velTop: t + h - VEL_H, bottom: t + h });
+    if (voices === 1) return [one(top, all)];
+    const each = (all - 8) / 2;
+    return [one(top, each), one(top + each + 8, each)];
   }
 
   /** What's under a point: which strip, the moment, the voice */
@@ -124,7 +132,7 @@ export class EditorView {
     for (const n of perf.notes) {
       const top = FLAGS_H + n.voice * band;
       const y = top + 2 + ((this.hi - n.pitch - 1) / (this.hi - this.lo)) * (band - 6);
-      g.fillStyle = noteInk(n, 0.6);
+      g.fillStyle = noteInk(n, 0.6, !!s.byVel);
       g.fillRect(x(n.at), y, 1, 1.5);
     }
     if (voices === 2) { label('A', FLAGS_H + band / 2); label('B', FLAGS_H + band * 1.5); } else label('pitch', FLAGS_H + band / 2);
@@ -187,7 +195,7 @@ export class EditorView {
     g.fillRect(0, 0, this.w, this.h);
     g.font = FONT;
     g.textBaseline = 'middle';
-    if (this.wholeOf !== perf || !this.whole) { this.whole = this.drawWhole(s); this.wholeOf = perf; }
+    if (this.wholeOf !== perf || !this.whole || this.wholeByVel !== !!s.byVel) { this.whole = this.drawWhole(s); this.wholeOf = perf; this.wholeByVel = !!s.byVel; }
     const wholeH = this.wholeH(voices);
     g.drawImage(this.whole, 0, 0, this.w, wholeH);
 
@@ -221,7 +229,7 @@ export class EditorView {
     const lanes = this.lanes(voices);
     const end = s.win.from + s.win.span;
     const rx = (ms: number) => GUTTER + ((ms - s.win.from) / s.win.span) * W;
-    const stripTop = lanes[0].top, stripBottom = lanes[lanes.length - 1].top + lanes[lanes.length - 1].height;
+    const stripTop = lanes[0].top, stripBottom = lanes[lanes.length - 1].bottom;
     g.save();
     g.beginPath();
     g.rect(GUTTER, stripTop - FLAGS_H, W, stripBottom - stripTop + FLAGS_H + RULER_H);
@@ -234,16 +242,17 @@ export class EditorView {
       // the Cs
       for (let c = this.lo; c <= this.hi; c += 12) { g.fillStyle = ink(0.07); g.fillRect(GUTTER, Math.round(y(c) + row), W, 1); }
       if (active && mine.length) {
-        if (s.anchor !== null) { g.fillStyle = gold(0.13); g.fillRect(rx(selFrom), lane.top, rx(selTo) - rx(selFrom), lane.height); }
-        if (s.note?.sel) { g.fillStyle = gold(0.2); g.fillRect(rx(s.note.sel.from), lane.top, Math.max(2, rx(s.note.sel.to) - rx(s.note.sel.from)), lane.height); }
+        const full = lane.bottom - lane.top;
+        if (s.anchor !== null) { g.fillStyle = gold(0.13); g.fillRect(rx(selFrom), lane.top, rx(selTo) - rx(selFrom), full); }
+        if (s.note?.sel) { g.fillStyle = gold(0.2); g.fillRect(rx(s.note.sel.from), lane.top, Math.max(2, rx(s.note.sel.to) - rx(s.note.sel.from)), full); }
         if (cur) {
           const x0 = rx(cur.at), cw = Math.max(2, rx(cur.end) - x0);
           g.fillStyle = gold(0.1);
-          g.fillRect(x0, lane.top, cw, lane.height);
+          g.fillRect(x0, lane.top, cw, full);
           g.fillStyle = gold(0.95);
           g.fillRect(x0, lane.top, cw, 1.5);
-          g.fillRect(x0, lane.top + lane.height - 1.5, cw, 1.5);
-          g.fillRect(x0, lane.top, 1.5, lane.height);
+          g.fillRect(x0, lane.bottom - 1.5, cw, 1.5);
+          g.fillRect(x0, lane.top, 1.5, full);
         }
       }
       // where each pass begins
@@ -273,18 +282,29 @@ export class EditorView {
         const n = notes[i];
         if (n.voice !== v) continue;
         const x0 = rx(n.at), yy = y(n.pitch) + (row - nh) / 2;
-        if (tails) { g.fillStyle = noteInk(n, 0.16); g.fillRect(x0, yy + nh / 2 - 0.5, (n.dur / s.win.span) * W, 1); }
+        if (tails) { g.fillStyle = noteInk(n, 0.16, s.byVel); g.fillRect(x0, yy + nh / 2 - 0.5, (n.dur / s.win.span) * W, 1); }
         const sounding = s.playhead !== null && n.at <= s.playhead && s.playhead < n.at + Math.min(n.dur, 350);
-        g.fillStyle = sounding ? '#fff' : noteInk(n, active ? 1 : 0.6);
+        g.fillStyle = sounding ? '#fff' : noteInk(n, active ? 1 : 0.6, s.byVel);
         g.fillRect(x0, yy, head, nh);
+        // its velocity, a bar up from the floor of the lane under the notes (the loudest of a chord shows over the rest)
+        const vh = (n.vel / 127) * (VEL_H - 6);
+        g.fillStyle = noteInk(n, active ? 0.85 : 0.45, s.byVel);
+        g.fillRect(x0, lane.bottom - 2 - vh, Math.max(1, Math.min(2, head * 0.5)), vh);
+        g.fillRect(x0 - 0.5, lane.bottom - 2 - vh - 1, Math.max(2, head), 2);
       }
+      // the velocity lane's floor, and 64 and 127 faintly
+      g.fillStyle = ink(0.12);
+      g.fillRect(GUTTER, lane.bottom - 2, W, 1);
+      g.fillStyle = ink(0.05);
+      g.fillRect(GUTTER, lane.bottom - 2 - (64 / 127) * (VEL_H - 6), W, 1);
+      g.fillRect(GUTTER, lane.velTop + 3, W, 1);
       // note mode: the onset under the cursor, a column up to the next and a ring round each note
       if (active && s.note?.notes.length) {
         const at = s.note.notes[0].at, x0 = rx(at);
         g.fillStyle = gold(0.16);
-        g.fillRect(x0, lane.top, Math.max(2, rx(s.note.to) - x0), lane.height);
+        g.fillRect(x0, lane.top, Math.max(2, rx(s.note.to) - x0), lane.bottom - lane.top);
         g.fillStyle = gold(0.95);
-        g.fillRect(Math.round(x0) - 1, lane.top, 2, lane.height);
+        g.fillRect(Math.round(x0) - 1, lane.top, 2, lane.bottom - lane.top);
         g.strokeStyle = gold(1);
         g.lineWidth = 1.5;
         for (const n of s.note.notes) g.strokeRect(rx(n.at) - 2.5, y(n.pitch) + (row - nh) / 2 - 2.5, head + 5, nh + 5);
@@ -319,6 +339,8 @@ export class EditorView {
         }
       }
       if (voices === 2) { g.fillStyle = v === s.lane ? gold(1) : ink(0.4); g.fillText(v === 0 ? 'A' : 'B', 2, lane.top + 8); }
+      g.fillStyle = ink(0.34);
+      g.fillText('vel', 4, lane.velTop + VEL_H / 2);
     });
   }
 }
