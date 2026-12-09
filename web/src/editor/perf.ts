@@ -391,6 +391,7 @@ export function renderTake(t: TakeFile, p: Perf): TakeFile {
       if (key !== lastLit) out.push([n.at, 2, [n.at, n.voice === 0 ? 'n' : 'w', n.ix, tick[n.voice]++]]);
       lastLit = key;
     }
+    if (n.vel <= 0) continue;   // silenced, kept in the edit to bring back: nothing goes out
     out.push([n.at, 3, [n.at, 'm', [0x90 | n.chan, n.pitch, n.vel], 0]]);
     const off = Math.min(n.at + n.dur, p.length);
     out.push([off, -1, [off, 'm', [0x80 | n.chan, n.pitch, 0], 0]]);

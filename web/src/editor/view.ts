@@ -30,7 +30,8 @@ const BG = '#0a0a0f';
 const ink = (a: number) => `rgba(200,206,228,${a})`;
 const gold = (a: number) => `rgba(236,200,120,${a})`;
 const flagInk = (a: number) => `rgba(240,140,104,${a})`;
-const noteInk = (n: Note, a = 1) => `hsla(${(205 + n.chan * 22.5) % 360},72%,${38 + (n.vel / 127) * 40}%,${a})`;
+/** a silenced note (velocity 0, kept to bring back) only faintly */
+const noteInk = (n: Note, a = 1) => `hsla(${(205 + n.chan * 22.5) % 360},72%,${38 + (n.vel / 127) * 40}%,${n.vel > 0 ? a : a * 0.25})`;
 const FONT = "10px Monaco, Menlo, Consolas, monospace";
 
 const GUTTER = 36;       // left of both strips: what each row is

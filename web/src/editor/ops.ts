@@ -42,14 +42,14 @@ export type ShapeOp =
   | { op: 'transpose'; from: number; to: number; by: number; voice?: Voice }
   /** The pitches of the stretch's onsets in turn, the values over and over; a chord moves whole, its lowest note to the value */
   | { op: 'pitches'; from: number; to: number; values: number[]; voice?: Voice }
-  /** The channels (0–15) of the stretch's onsets in turn, the values over and over; a chord's notes all go */
-  | { op: 'chans'; from: number; to: number; values: number[]; voice?: Voice }
+  /** The channels (0–15) of the stretch's onsets in turn, the values over and over; a chord's notes all go. Several, (0 1): each note sounds on each */
+  | { op: 'chans'; from: number; to: number; values: (number | number[])[]; voice?: Voice }
   /** How long (ms) each of the stretch's onsets sounds, the values over and over; nothing moves */
   | { op: 'lens'; from: number; to: number; values: number[]; voice?: Voice }
   /** Each onset's chord, as semitones from its lowest note (none: the lowest alone), the values over and over */
   | { op: 'chords'; from: number; to: number; values: number[][]; voice?: Voice }
   /** Particular notes of the stretch (by id) changed, or taken out (their time left): a sieve, or one rule over them */
-  | { op: 'notes'; from: number; to: number; ids: number[]; set?: { chan?: number; vel?: number }; drop?: boolean; voice?: Voice };
+  | { op: 'notes'; from: number; to: number; ids: number[]; set?: { chan?: number | number[]; vel?: number }; drop?: boolean; voice?: Voice };
 
 const clampVel = (v: number) => Math.max(1, Math.min(127, Math.round(v)));
 const clampPitch = (v: number) => Math.max(0, Math.min(127, Math.round(v)));
@@ -110,7 +110,7 @@ export function loud(p: Perf, from: number, to: number, values: number[], voice?
   const notes = p.notes.slice();
   for (let i = lo; i < hi; i++) {
     const n = notes[i];
-    if (all || n.voice === voice) notes[i] = { ...n, vel: clampVel((n.vel * shapeAt(values, from, to, n.at)) / 100) };
+    if ((all || n.voice === voice) && n.vel > 0) notes[i] = { ...n, vel: clampVel((n.vel * shapeAt(values, from, to, n.at)) / 100) };
   }
   return { ...p, notes };
 }
@@ -120,8 +120,9 @@ export function vels(p: Perf, from: number, to: number, values: number[], voice?
   const notes = p.notes.slice();
   onsetsIn(p, from, to, voice).forEach((o, k) => {
     // the loudest takes the value; the rest keep their proportion to it
-    const v = values[k % values.length], top = Math.max(...o.map(i => notes[i].vel), 1);
-    for (const i of o) notes[i] = { ...notes[i], vel: clampVel((v * notes[i].vel) / top) };
+    const v = values[k % values.length], top = Math.max(...o.map(i => notes[i].vel));
+    // a silenced onset (all 0) comes back at the value
+    for (const i of o) notes[i] = { ...notes[i], vel: clampVel(top > 0 ? (v * notes[i].vel) / top : v) };
   });
   return { ...p, notes };
 }
@@ -165,8 +166,48 @@ function perOnset(p: Perf, from: number, to: number, values: number[], voice: Vo
   return { ...p, notes };
 }
 
-export const chans = (p: Perf, from: number, to: number, values: number[], voice?: Voice): Perf =>
-  perOnset(p, from, to, values, voice, (n, v) => ({ ...n, chan: Math.max(0, Math.min(15, Math.round(v))) }));
+const clampChan = (c: number) => Math.max(0, Math.min(15, Math.round(c)));
+const nextId = (p: Perf) => { let k = 0; for (const n of p.notes) if (n.id >= k) k = n.id + 1; return k; };
+
+/**
+ * Notes sounding at once put on channels: each pitch once on each (a note
+ * already there kept as it is, one more a copy of the pitch's first). One
+ * channel undoes a doubling.
+ */
+function onChans(had: Note[], chans: number[], id: () => number): Note[] {
+  const cs = [...new Set(chans.map(clampChan))];
+  const out: Note[] = [];
+  for (const pitch of [...new Set(had.map(n => n.pitch))]) {
+    const mine = had.filter(n => n.pitch === pitch);
+    cs.forEach((chan, k) => {
+      const there = mine.find(n => n.chan === chan);
+      if (there) out.push(there);
+      else if (k === 0 && !mine.some(n => cs.includes(n.chan))) out.push({ ...mine[0], chan });
+      else out.push({ ...mine[0], chan, id: id() });
+    });
+  }
+  return out;
+}
+
+/** Each onset's notes replaced by what `f` makes of them (in time order still) */
+function remake(p: Perf, onsets: number[][], f: (had: Note[], k: number) => Note[]): Perf {
+  if (!onsets.length) return p;
+  const gone = new Set<number>(), made = new Map<number, Note[]>();
+  onsets.forEach((o, k) => { o.forEach(i => gone.add(i)); made.set(o[0], f(o.map(i => p.notes[i]), k)); });
+  const notes: Note[] = [];
+  p.notes.forEach((n, i) => { const m = made.get(i); if (m) notes.push(...m); else if (!gone.has(i)) notes.push(n); });
+  notes.sort((a, b) => a.at - b.at);
+  return { ...p, notes };
+}
+
+export function chans(p: Perf, from: number, to: number, values: (number | number[])[], voice?: Voice): Perf {
+  if (!(to > from) || !values.length) return p;
+  let next = nextId(p);
+  return remake(p, onsetsIn(p, from, to, voice), (had, k) => {
+    const v = values[k % values.length];
+    return onChans(had, Array.isArray(v) ? v : [v], () => next++);
+  });
+}
 
 export const lens = (p: Perf, from: number, to: number, values: number[], voice?: Voice): Perf =>
   perOnset(p, from, to, values, voice, (n, v) => ({ ...n, dur: Math.max(1, v) }));
@@ -200,20 +241,23 @@ export function chords(p: Perf, from: number, to: number, values: number[][], vo
   return { ...p, notes };
 }
 
-/** Particular notes changed, or taken out, by id; only those starting in the stretch */
-export function notesOp(p: Perf, from: number, to: number, ids: number[], set: { chan?: number; vel?: number } = {}, drop = false): Perf {
+/**
+ * Particular notes changed, or taken out, by id; only those starting in the
+ * stretch. A velocity of 0 silences a note and keeps it, to bring back; a
+ * list of channels sounds it on each.
+ */
+export function notesOp(p: Perf, from: number, to: number, ids: number[], set: { chan?: number | number[]; vel?: number } = {}, drop = false): Perf {
   if (!(to > from) || !ids.length) return p;
   const want = new Set(ids), lo = firstFrom(p.notes, from), hi = firstFrom(p.notes, to);
+  let next = nextId(p);
   const notes: Note[] = p.notes.slice(0, lo);
   for (let i = lo; i < hi; i++) {
     const n = p.notes[i];
     if (!want.has(n.id)) { notes.push(n); continue; }
     if (drop) continue;
-    notes.push({
-      ...n,
-      ...(set.chan === undefined ? {} : { chan: Math.max(0, Math.min(15, Math.round(set.chan))) }),
-      ...(set.vel === undefined ? {} : { vel: clampVel(set.vel) }),
-    });
+    const v = set.vel === undefined ? n : { ...n, vel: Math.max(0, Math.min(127, Math.round(set.vel))) };
+    if (set.chan === undefined) notes.push(v);
+    else notes.push(...onChans([v], Array.isArray(set.chan) ? set.chan : [set.chan], () => next++));
   }
   for (let i = hi; i < p.notes.length; i++) notes.push(p.notes[i]);
   return { ...p, notes };

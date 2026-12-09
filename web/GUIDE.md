@@ -1062,7 +1062,10 @@ It has its own keyboard; none of Bloom's keys apply there.
   pitch. Times are seconds, as Bloom's time lists are, from each onset to
   the next: what follows moves up or back. Velocities go to a chord's
   loudest note, the others keeping their proportion to it. Channels are 0
-  to 15, as in Bloom. Intervals are each chord in semitones from its lowest
+  to 15, as in Bloom; a group, `(0 1)`, sounds each note of that onset on
+  both (a single channel again takes the copy away). A note at velocity 0
+  is silenced but kept, drawn faintly, and sends nothing: typing its
+  velocity brings it back. Intervals are each chord in semitones from its lowest
   note, written as Bloom writes them: `.` for a single note, `4`, `(4 7)`;
   names do too (`(M3 P5)`), and a chord typed is built on the lowest note,
   which stays. Lengths are how long each onset sounds, in seconds; nothing

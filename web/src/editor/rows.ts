@@ -54,24 +54,30 @@ function semitones(word: string): number | null {
   return iv !== null && !isDiatonic(iv) ? sign * iv : null;
 }
 
-/** Chords typed: `.` (or 0) for none, an interval, or several in parentheses */
-function readChords(text: string): number[][] | string {
-  if (/[([][^)\]]*$/.test(text)) return 'a chord opened with ( needs closing';
+/** Words typed, one per onset, several in parentheses as one: each read by `one` (null: not one); what's wrong */
+function groups(text: string, one: (w: string) => number | null, what: string, skip: string[] = []): number[][] | string {
+  if (/[([][^)\]]*$/.test(text)) return 'a group opened with ( needs closing';
   const words = text.trim().match(/[([][^)\]]*[)\]]|[^\s()[\]]+/g) ?? [];
-  if (!words.length) return 'type at least one chord (. for none)';
+  if (!words.length) return `type at least one ${what.split(' (')[0]}`;
   const out: number[][] = [];
   for (const w of words) {
     const parts = /^[([]/.test(w) ? w.slice(1, -1).split(/[\s,]+/).filter(Boolean) : [w];
     const c: number[] = [];
     for (const x of parts) {
-      if (['.', '·', '0', '_'].includes(x)) continue;
-      const n = semitones(x);
-      if (n === null) return `“${x}” isn't an interval (semitones, 7, or a name, P5)`;
+      if (skip.includes(x)) continue;
+      const n = one(x);
+      if (n === null) return `“${x}” isn't ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what}`;
       c.push(n);
     }
-    out.push([...new Set(c)].sort((a, b) => a - b));
+    out.push(c);
   }
   return out;
+}
+
+/** Chords typed: `.` (or 0) for none, an interval, or several in parentheses */
+function readChords(text: string): number[][] | string {
+  const r = groups(text, semitones, 'interval (semitones, 7, or a name, P5)', ['.', '·', '0', '_']);
+  return typeof r === 'string' ? r : r.map(c => [...new Set(c)].sort((a, b) => a - b));
 }
 
 const int = (lo: number, hi: number) => (x: number) => Number.isInteger(x) && x >= lo && x <= hi;
@@ -99,11 +105,14 @@ export const ROWS: Row[] = [
     op: (from, to, values, voice) => ({ op: 'vels', from, to, values: values as number[], ...(voice === undefined ? {} : { voice }) }),
   },
   {
-    key: 'chan', chord: 'c', name: 'channels', hint: '0 to 15, as in Bloom',
-    of: ns => ns[0].chan,
-    write: vs => vs.join(' '),
-    read: t => numbersIn(t, int(0, 15), 'channel (0 to 15)'),
-    op: (from, to, values, voice) => ({ op: 'chans', from, to, values: values as number[], ...(voice === undefined ? {} : { voice }) }),
+    key: 'chan', chord: 'c', name: 'channels', hint: '0 to 15, as in Bloom; (0 1) sounds each note on both',
+    of: ns => { const cs = [...new Set(ns.map(n => n.chan))].sort((a, b) => a - b); return cs.length === 1 ? cs[0] : cs; },
+    write: vs => vs.map(v => (Array.isArray(v) ? `(${v.join(' ')})` : String(v))).join(' '),
+    read: t => {
+      const r = groups(t, w => (/^\d+$/.test(w) && Number(w) <= 15 ? Number(w) : null), 'channel (0 to 15)');
+      return typeof r === 'string' ? r : r.map(c => (c.length === 1 ? c[0] : c));
+    },
+    op: (from, to, values, voice) => ({ op: 'chans', from, to, values, ...(voice === undefined ? {} : { voice }) }),
   },
   {
     key: 'iv', chord: '5', name: 'intervals', hint: 'each chord as semitones from its lowest note: . (none) 4 (4 7), or by name (M3 P5)',

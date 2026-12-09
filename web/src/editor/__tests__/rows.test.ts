@@ -1,7 +1,7 @@
 // The rows of a stretch as Bloom's lists: read, written, typed back, and the ops that set them.
 import { describe, expect, it } from 'vitest';
 import { take } from './fixture';
-import { apply, liftTake } from '../perf';
+import { apply, liftTake, renderTake } from '../perf';
 import type { Perf } from '../perf';
 import { onsetsIn } from '../ops';
 import { ROWS, rowOf, rowValues } from '../rows';
@@ -89,5 +89,30 @@ describe('the rows', () => {
     expect(r.length).toBe(one.length);
     // only within the stretch
     expect(apply(one, { op: 'notes', from: 1007, to: 2007, ids, drop: true }).notes.length).toBe(one.notes.length);
+  });
+
+  it('channels in a group: each note on each; one channel again undoes it', () => {
+    const q = typed(one, 'chan', '(0 1) 0');
+    const first = q.notes.filter(n => n.at < 1007);
+    expect(first.map(n => [n.pitch, n.chan])).toEqual([[60, 0], [60, 1], [64, 0], [67, 0], [67, 1], [72, 0]]);
+    expect(new Set(q.notes.map(n => n.id)).size).toBe(q.notes.length);
+    expect(text(q, 'chan')).toBe('(0 1) 0 (0 1) 0');
+    expect(text(typed(q, 'chan', text(q, 'chan')), 'chan')).toBe('(0 1) 0 (0 1) 0');   // typed as it is, the same
+    expect(typed(q, 'chan', '0').notes.length).toBe(one.notes.length);
+    expect(rowOf('chan').read('(0 16)')).toMatch(/isn't a channel/);
+  });
+
+  it('silenced with velocity 0: kept, sounds nothing, and comes back when its velocity is typed', () => {
+    const ids = one.notes.filter(n => n.at < 1007 && n.pitch > 62).map(n => n.id);
+    const q = apply(one, { op: 'notes', from: 7, to: 1007, ids, set: { vel: 0 } });
+    expect(q.notes.length).toBe(one.notes.length);
+    expect(q.notes.filter(n => n.at < 1007).map(n => n.vel)).toEqual([80, 0, 0, 0]);
+    expect(apply(q, { op: 'loud', from: 7, to: 1007, values: [150] }).notes.filter(n => n.at < 1007).map(n => n.vel)).toEqual([120, 0, 0, 0]);
+    expect(text(typed(q, 'vel', '90'), 'vel')).toBe('90 90 90 90');
+    const sent = renderTake(take(4), q).events.filter(e => e[1] === 'm' && ((e[2] as number[])[0] & 0xf0) === 0x90);
+    expect(sent.length).toBe(one.notes.length - 3);
+    // doubled on another channel by id
+    const d = apply(one, { op: 'notes', from: 7, to: 1007, ids: ids.slice(0, 1), set: { chan: [0, 5] } });
+    expect(d.notes.filter(n => n.at < 1007).map(n => n.chan)).toEqual([0, 0, 5, 0, 0]);
   });
 });
