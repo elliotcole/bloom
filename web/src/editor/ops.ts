@@ -47,7 +47,9 @@ export type ShapeOp =
   /** How long (ms) each of the stretch's onsets sounds, the values over and over; nothing moves */
   | { op: 'lens'; from: number; to: number; values: number[]; voice?: Voice }
   /** Each onset's chord, as semitones from its lowest note (none: the lowest alone), the values over and over */
-  | { op: 'chords'; from: number; to: number; values: number[][]; voice?: Voice };
+  | { op: 'chords'; from: number; to: number; values: number[][]; voice?: Voice }
+  /** Particular notes of the stretch (by id) changed, or taken out (their time left): a sieve, or one rule over them */
+  | { op: 'notes'; from: number; to: number; ids: number[]; set?: { chan?: number; vel?: number }; drop?: boolean; voice?: Voice };
 
 const clampVel = (v: number) => Math.max(1, Math.min(127, Math.round(v)));
 const clampPitch = (v: number) => Math.max(0, Math.min(127, Math.round(v)));
@@ -195,6 +197,25 @@ export function chords(p: Perf, from: number, to: number, values: number[][], vo
   });
   // an onset's notes are within a few ms of each other: put them back in time order
   notes.sort((a, b) => a.at - b.at);
+  return { ...p, notes };
+}
+
+/** Particular notes changed, or taken out, by id; only those starting in the stretch */
+export function notesOp(p: Perf, from: number, to: number, ids: number[], set: { chan?: number; vel?: number } = {}, drop = false): Perf {
+  if (!(to > from) || !ids.length) return p;
+  const want = new Set(ids), lo = firstFrom(p.notes, from), hi = firstFrom(p.notes, to);
+  const notes: Note[] = p.notes.slice(0, lo);
+  for (let i = lo; i < hi; i++) {
+    const n = p.notes[i];
+    if (!want.has(n.id)) { notes.push(n); continue; }
+    if (drop) continue;
+    notes.push({
+      ...n,
+      ...(set.chan === undefined ? {} : { chan: Math.max(0, Math.min(15, Math.round(set.chan))) }),
+      ...(set.vel === undefined ? {} : { vel: clampVel(set.vel) }),
+    });
+  }
+  for (let i = hi; i < p.notes.length; i++) notes.push(p.notes[i]);
   return { ...p, notes };
 }
 

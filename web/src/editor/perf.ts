@@ -10,7 +10,7 @@
 import type { TakeEvent, TakeFile } from '../audio/take';
 import type { BloomJSON } from '../io/garden-io';
 import { cueMessage, nameMessage } from '../lib/tuning';
-import { chans, chords, drop, gaps, insert, lens, loud, pace, pitches, transpose, vels } from './ops';
+import { chans, chords, drop, notesOp, gaps, insert, lens, loud, pace, pitches, transpose, vels } from './ops';
 import type { ShapeOp } from './ops';
 
 /** A light and its note are this close (ms) */
@@ -207,6 +207,7 @@ export function apply(p: Perf, op: Op): Perf {
     case 'chans': return chans(p, op.from, op.to, op.values, op.voice);
     case 'lens': return lens(p, op.from, op.to, op.values, op.voice);
     case 'chords': return chords(p, op.from, op.to, op.values, op.voice);
+    case 'notes': return notesOp(p, op.from, op.to, op.ids, op.set, op.drop);
     case 'group': return op.ops.reduce(apply, p);
   }
 }

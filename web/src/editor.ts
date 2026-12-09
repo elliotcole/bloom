@@ -419,7 +419,7 @@ const SHAPES = {
 /** What an op was, in a word or two */
 const OP_WORDS: Record<Op['op'], string> = {
   cut: 'the delete', flag: 'the flag', unflag: 'taking the flag away', loud: 'loudness', pace: 'pace', vels: 'velocities',
-  gaps: 'timing', chans: 'the channels', lens: 'the lengths', chords: 'the intervals', insert: 'the paste', drop: 'the silence', transpose: 'the transpose', pitches: 'the pitches', group: 'Bloom\'s verbs',
+  gaps: 'timing', chans: 'the channels', lens: 'the lengths', chords: 'the intervals', notes: 'the note changes', insert: 'the paste', drop: 'the silence', transpose: 'the transpose', pitches: 'the pitches', group: 'Bloom\'s verbs',
 };
 const opWords = (op: Op) => (op.op === 'group' ? op.label : OP_WORDS[op.op]);
 

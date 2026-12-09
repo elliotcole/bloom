@@ -79,4 +79,15 @@ describe('the rows', () => {
     expect(rowOf('time').read('0.25 0')).toMatch(/isn't a time/);
     expect(rowOf('pitch').read('C4 H4')).toMatch(/isn't pitches/);
   });
+
+  it('particular notes by id: a channel set, or taken out with their time left', () => {
+    const ids = one.notes.filter(n => n.at < 1007 && n.pitch > 62).map(n => n.id);
+    const q = apply(one, { op: 'notes', from: 7, to: 1007, ids, set: { chan: 4 } });
+    expect(q.notes.filter(n => n.at < 1007).map(n => n.chan)).toEqual([0, 4, 4, 4]);
+    const r = apply(one, { op: 'notes', from: 7, to: 1007, ids, drop: true });
+    expect(r.notes.filter(n => n.at < 1007).map(n => n.pitch)).toEqual([60]);
+    expect(r.length).toBe(one.length);
+    // only within the stretch
+    expect(apply(one, { op: 'notes', from: 1007, to: 2007, ids, drop: true }).notes.length).toBe(one.notes.length);
+  });
 });
