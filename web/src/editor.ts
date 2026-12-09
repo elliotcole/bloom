@@ -22,11 +22,13 @@ import { spellOctave } from './lib/numbers';
 import { Overlay } from './ui/overlay';
 import { Edit, bloomList, editFile, editIsOf, joined, liftTake, noteFrom, passAt, renderTake, sameTime } from './editor/perf';
 import type { Op, Pass, Perf, Voice } from './editor/perf';
-import { clipOf, clipPattern, onsetsIn } from './editor/ops';
+import { clipOf, onsetsIn } from './editor/ops';
 import type { Clip } from './editor/ops';
 import { nextOnset, onsetBefore, onsetFrom, onsetMembers, passEndOnset, placeInPass, prevOnset } from './editor/notes';
 import { piecesOf, rework } from './editor/rework';
-import { PREFILL_MAX, nowOf, numbers, pitchesOf } from './editor/typed';
+import { ROWS, clipRow, rowOf, rowValues } from './editor/rows';
+import type { Row } from './editor/rows';
+import { PREFILL_MAX, numbers } from './editor/typed';
 import { VerbPalette } from './editor/verbs';
 import { EditorView } from './editor/view';
 import type { NoteMark, Scene } from './editor/view';
@@ -371,13 +373,6 @@ function stretch(): { from: number; to: number; what: string } | null {
   return { from: mine[lo].at, to: mine[hi].end, what: passWords(lo, hi) };
 }
 
-/** The onsets of the stretch now, when there are few enough to show at a prompt */
-function stretchNow(s: { from: number; to: number }): ReturnType<typeof nowOf> | null {
-  if (!edit) return null;
-  const os = onsetsIn(edit.perf, s.from, s.to, voiceOf().voice);
-  return os.length && os.length <= PREFILL_MAX ? nowOf(edit.perf, os, s.to) : null;
-}
-
 /** An op's voice: the lane's, with two */
 const voiceOf = (): { voice?: Voice } => (edit?.perf.voices === 2 ? { voice: lane } : {});
 const voiceWords = (op: { voice?: Voice }) => (op.voice === undefined ? '' : ` (${op.voice === 0 ? 'A' : 'B'})`);
@@ -419,13 +414,12 @@ function reshape(op: Op & { from: number; voice?: Voice }, words: string): void 
 const SHAPES = {
   loud: { label: 'loudness % (60 100 = a crescendo)', start: '100', words: 'loudness' },
   pace: { label: 'pace % (100 150 = faster and faster)', start: '100', words: 'pace' },
-  vels: { label: 'velocities, over and over (100 60 80 60)', start: '100 60', words: 'velocities' },
 };
 
 /** What an op was, in a word or two */
 const OP_WORDS: Record<Op['op'], string> = {
   cut: 'the delete', flag: 'the flag', unflag: 'taking the flag away', loud: 'loudness', pace: 'pace', vels: 'velocities',
-  gaps: 'timing', insert: 'the paste', drop: 'the silence', transpose: 'the transpose', pitches: 'the pitches', group: 'Bloom\'s verbs',
+  gaps: 'timing', chans: 'the channels', lens: 'the lengths', chords: 'the intervals', insert: 'the paste', drop: 'the silence', transpose: 'the transpose', pitches: 'the pitches', group: 'Bloom\'s verbs',
 };
 const opWords = (op: Op) => (op.op === 'group' ? op.label : OP_WORDS[op.op]);
 
@@ -465,6 +459,18 @@ const verbs = new VerbPalette((run, names) => {
   if (level === 'note') selectNotes(from, from);
   changed();
 });
+
+/** ⌘⇧v pressed: the next key says which row of what was copied to paste */
+let pastingRow = false;
+
+function pasteRow(row: Row): void {
+  if (!edit || !clip) return;
+  const s = stretch();
+  if (!s) return;
+  const values = clipRow(row, clip);
+  if (!values.length) { say('what was copied has no notes'); return; }
+  reshape(row.op(s.from, s.to, values, voiceOf().voice), `the ${row.name} of what was copied (${values.length} onsets, over and over) on ${s.what}`);
+}
 
 // ─── What the keys do ───────────────────────────────────────────────────────
 
@@ -620,29 +626,19 @@ const ed: Ed = {
     say(total ? `${s.what} ${semis(total)}${voiceWords(voiceOf())} · ⌘z undoes it` : `${s.what} back where it was`);
     changed();
   },
-  typePitches() {
+  typeRow(key) {
     if (!edit) return;
     const s = stretch();
     if (!s) return;
-    ask('pitches, over and over (60 64 67, or C4 E4 G4)', stretchNow(s)?.pitches ?? typed.pitches ?? '', text => {
-      if (!edit || !text) return;
-      const values = pitchesOf(text);
-      if (!values) { say(`“${text}” isn't pitches (60 64, or C4 E4; 0 to 127)`); return; }
-      typed.pitches = text;
-      reshape({ op: 'pitches', from: s.from, to: s.to, values, ...voiceOf() }, `pitches ${text} over ${s.what}`);
-    });
-  },
-  typeTimes() {
-    if (!edit) return;
-    const s = stretch();
-    if (!s) return;
-    ask('timing in seconds, over and over (0.25 0.25 0.5)', stretchNow(s)?.gaps ?? typed.times ?? '0.25', text => {
-      if (!edit || !text) return;
-      const values = numbers(text);
-      if (!values) { say(`“${text}” isn't numbers (0.25 0.5)`); return; }
-      if (values.some(v => v <= 0)) { say('a time is more than 0 s: nothing done'); return; }
-      typed.times = text;
-      reshape({ op: 'gaps', from: s.from, to: s.to, values: values.map(v => v * 1000), ...voiceOf() }, `timing ${text} s over ${s.what}`);
+    const row = rowOf(key), os = onsetsIn(edit.perf, s.from, s.to, voiceOf().voice);
+    if (!os.length) { say(`${s.what}: no notes`); return; }
+    const now = os.length <= PREFILL_MAX ? row.write(rowValues(row, edit.perf.notes, os, s.to)) : typed[key] ?? '';
+    ask(`${row.name} of ${os.length} onset${os.length === 1 ? '' : 's'} (${row.hint})`, now, text => {
+      if (!edit || !text || text === now) return;
+      const values = row.read(text);
+      if (typeof values === 'string') { say(`${values}: nothing done`); return; }
+      typed[key] = text;
+      reshape(row.op(s.from, s.to, values, voiceOf().voice), `${row.name} ${text.length > 60 ? `${text.slice(0, 57)}…` : text} over ${s.what}`);
     });
   },
   verbs() {
@@ -733,17 +729,14 @@ const ed: Ed = {
     const s = stretch();
     if (!s) return;
     const { label, start, words } = SHAPES[kind];
-    const now = kind === 'vels' ? stretchNow(s)?.vels : undefined;
-    ask(label, now ?? typed[kind] ?? start, text => {
+    ask(label, typed[kind] ?? start, text => {
       if (!edit || !text) return;
       const values = numbers(text);
       if (!values) { say(`“${text}” isn't numbers (60 100)`); return; }
       typed[kind] = text;
       if (kind === 'pace' && values.some(v => v <= 0)) { say('a pace is more than 0%: nothing done'); return; }
       if (kind === 'loud' && values.some(v => v < 0)) { say('loudness is 0% or more: nothing done'); return; }
-      if (kind === 'vels' && values.some(v => v < 1 || v > 127)) { say('velocities are 1 to 127: nothing done'); return; }
-      const how = kind === 'vels' ? values.join(' ') : `${values.join(' → ')} %`;
-      reshape({ op: kind, from: s.from, to: s.to, values, ...voiceOf() }, `${words} ${how} over ${s.what}`);
+      reshape({ op: kind, from: s.from, to: s.to, values, ...voiceOf() }, `${words} ${values.join(' → ')} % over ${s.what}`);
     });
   },
   copy(andCut) {
@@ -770,15 +763,12 @@ const ed: Ed = {
     changed();
     refresh();
   },
-  pasteOne(kind) {
+  pasteRow() {
     if (!edit) return;
     if (!clip) { say('nothing copied: ⌘c copies the selection'); return; }
-    const s = stretch();
-    if (!s) return;
-    const pat = clipPattern(clip), values = kind === 'vels' ? pat.vels : pat.gaps;
-    if (!values.length) { say('what was copied has no notes'); return; }
-    const words = `${kind === 'vels' ? 'velocities' : 'timing'} of what was copied (${values.length} onsets, over and over) on ${s.what}`;
-    reshape({ op: kind, from: s.from, to: s.to, values, ...voiceOf() }, words);
+    if (!stretch()) return;
+    pastingRow = true;
+    say('paste which row of what was copied? p t v c 5 T (pitches, times, velocities, channels, intervals, lengths)');
   },
   pass() {
     if (!edit) return;
@@ -841,6 +831,14 @@ const ed: Ed = {
 
 document.addEventListener('keydown', e => {
   if (!askEl.hidden || Overlay.anyOpen()) return;   // the prompt, or Bloom's palette, has the keys
+  if (pastingRow) {
+    if (['Shift', 'Meta', 'Alt', 'Control'].includes(e.key)) return;
+    pastingRow = false;
+    e.preventDefault();
+    const row = ROWS.find(r => r.chord === e.key);
+    if (row) pasteRow(row); else say('nothing pasted');
+    return;
+  }
   const key = keyFor(e, level);
   if (!key) return;
   // with nothing open, only the keys that open something (and the help)

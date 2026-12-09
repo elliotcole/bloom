@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { take } from './fixture';
 import { Edit, apply, liftTake, renderTake } from '../perf';
 import type { Op, Perf } from '../perf';
-import { clipOf, clipPattern, shapeAt } from '../ops';
+import { clipOf, shapeAt } from '../ops';
+import { clipRow, rowOf } from '../rows';
 
 const vel = (p: Perf, at: number) => p.notes.find(n => Math.round(n.at) === at)!.vel;
 const at0 = (p: Perf, voice = 0) => p.notes.filter(n => n.voice === voice).map(n => Math.round(n.at * 1000) / 1000);
@@ -153,7 +154,8 @@ describe('copy and paste', () => {
     expect(clip.length).toBe(1000);
     expect(clip.notes.map(n => n.at)).toEqual([3, 253, 503, 753]);
     expect(clip.passes).toEqual([{ id: 1, at: 0, end: 1000, bloom: 0 }]);
-    expect(clipPattern(clip)).toEqual({ vels: [80, 81, 82, 83], gaps: [250, 250, 250, 247] });
+    expect(clipRow(rowOf('vel'), clip)).toEqual([80, 81, 82, 83]);
+    expect(clipRow(rowOf('time'), clip)).toEqual([250, 250, 250, 247]);
   });
   it('put in before a pass: new notes with ids of their own, its pass as recorded, what follows later', () => {
     let p = apply(one, { op: 'flag', at: 3007, name: 'IV' });
@@ -192,7 +194,7 @@ describe('copy and paste', () => {
     sound(q);
   });
   it('the timing of a pass over one played the same way changes nothing', () => {
-    const q = apply(one, { op: 'gaps', from: 2007, to: 3007, values: clipPattern(clip).gaps });
+    const q = apply(one, { op: 'gaps', from: 2007, to: 3007, values: clipRow(rowOf('time'), clip) as number[] });
     expect(q.length).toBe(one.length);
     expect(at0(q)).toEqual(at0(one));
   });

@@ -1049,23 +1049,29 @@ It has its own keyboard; none of Bloom's keys apply there.
   they were. cmd-Z brings either back, selected.
 - **Pitch.** `1` and `2` move the selection a semitone down and up, `!` and
   `@` an octave, the keys Bloom uses. Pressed again on the same selection
-  they go further as one edit, so one cmd-Z takes the whole move back. `p`
-  types the pitches for its onsets in turn, over and over, as MIDI numbers or
-  names as the foot writes them (`60 64 67`, `C4 E4 G4`, `Eb4`); a chord
-  moves whole, its lowest note to the pitch.
-- **Shapes.** `c` changes the loudness of the selection (or the pass under
+  they go further as one edit, so one cmd-Z takes the whole move back.
+- **The rows.** Any stretch selected, at either level, can be read and typed
+  as Bloom's lists, one per onset (a chord is one), on the keys Bloom gives
+  them: `p` the pitches, `t` the times, `v` the velocities, `c` the
+  channels, `5` the intervals, `T` the lengths. Each line begins with what
+  the stretch has now, every onset of it, to change in place; a line
+  shorter than the onsets goes over and over, counting straight on through
+  the passes, so `100 60` is a pattern. Enter sets it, esc leaves it as it
+  was. Pitches are MIDI numbers or names as the foot writes them (`60 64
+  67`, `C4 E4 G4`, `Eb4`); a chord moves whole, its lowest note to the
+  pitch. Times are seconds, as Bloom's time lists are, from each onset to
+  the next: what follows moves up or back. Velocities go to a chord's
+  loudest note, the others keeping their proportion to it. Channels are 0
+  to 15, as in Bloom. Intervals are each chord in semitones from its lowest
+  note, written as Bloom writes them: `.` for a single note, `4`, `(4 7)`;
+  names do too (`(M3 P5)`), and a chord typed is built on the lowest note,
+  which stays. Lengths are how long each onset sounds, in seconds; nothing
+  moves. Past 5000 onsets a line begins with what you last typed there.
+- **Shapes.** `l` changes the loudness of the selection (or the pass under
   the cursor) and `a` its pace, both typed as percentages spread evenly
   across it and joined by straight lines: `100` leaves it as played, `60 100`
   gets louder (or faster) all the way, `60 100 80` rises then falls. A change
   of pace moves everything after it up or back.
-- **Patterns.** `v` sets the velocities of the selection's onsets in turn
-  from a list typed in (`100 60 80 60`), over and over, counting straight on
-  through the passes, so the joins between them go. In a chord the loudest
-  note takes the value and the others keep their proportion to it. `t` does
-  the same for the timing, in seconds as Bloom's time lists are
-  (`0.25 0.25 0.5`): the gap from each onset to the next; what follows moves
-  up or back. With 16 onsets or fewer, `v`, `t` and `p` start with what the
-  selection has now, to change rather than type out.
 - **Bloom's verbs.** cmd-K opens Bloom's own palette over the selected
   passes (in note mode, the selected notes alone, or the onset under the
   cursor: each pass's part of them is worked with its pass's bloom and
@@ -1080,11 +1086,10 @@ It has its own keyboard; none of Bloom's keys apply there.
   it into a take written out (its picture in Bloom) and a score (its key).
 - **Copy and paste.** cmd-C copies the selection of the lane you're in,
   cmd-X copies and deletes it. cmd-V puts it in before the cursor and moves
-  what follows on; with a selection, in its place. `V` lays only its
-  velocities over the selection, `T` only its timing (the gaps between its
-  onsets), each over and over if the selection is longer. A prompt that
-  doesn't start with what the selection has now starts with what you last
-  typed there.
+  what follows on; with a selection, in its place. shift-cmd-V then a row's
+  key (`p` `t` `v` `c` `5` `T`) lays only that row of it over the selection,
+  over and over if the selection is longer: its velocities, say, or its
+  timing.
 - **Flags.** `m` names the pass under the cursor; `M` takes the flag away.
 - **Two voices.** Each has its own lane and its own passes; tab changes
   lane. `x` cuts from the lane you're in, so what follows moves against the

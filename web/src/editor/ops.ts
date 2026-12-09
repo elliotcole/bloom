@@ -41,7 +41,13 @@ export type ShapeOp =
   /** The stretch's pitches moved by `by` semitones */
   | { op: 'transpose'; from: number; to: number; by: number; voice?: Voice }
   /** The pitches of the stretch's onsets in turn, the values over and over; a chord moves whole, its lowest note to the value */
-  | { op: 'pitches'; from: number; to: number; values: number[]; voice?: Voice };
+  | { op: 'pitches'; from: number; to: number; values: number[]; voice?: Voice }
+  /** The channels (0–15) of the stretch's onsets in turn, the values over and over; a chord's notes all go */
+  | { op: 'chans'; from: number; to: number; values: number[]; voice?: Voice }
+  /** How long (ms) each of the stretch's onsets sounds, the values over and over; nothing moves */
+  | { op: 'lens'; from: number; to: number; values: number[]; voice?: Voice }
+  /** Each onset's chord, as semitones from its lowest note (none: the lowest alone), the values over and over */
+  | { op: 'chords'; from: number; to: number; values: number[][]; voice?: Voice };
 
 const clampVel = (v: number) => Math.max(1, Math.min(127, Math.round(v)));
 const clampPitch = (v: number) => Math.max(0, Math.min(127, Math.round(v)));
@@ -146,6 +152,49 @@ export function pitches(p: Perf, from: number, to: number, values: number[], voi
     const by = values[k % values.length] - Math.min(...o.map(i => notes[i].pitch));
     for (const i of o) notes[i] = { ...notes[i], pitch: clampPitch(notes[i].pitch + by) };
   });
+  return { ...p, notes };
+}
+
+/** Each onset's notes changed by `f` with its value, the values over and over */
+function perOnset(p: Perf, from: number, to: number, values: number[], voice: Voice | undefined, f: (n: Note, v: number) => Note): Perf {
+  if (!(to > from) || !values.length) return p;
+  const notes = p.notes.slice();
+  onsetsIn(p, from, to, voice).forEach((o, k) => { for (const i of o) notes[i] = f(notes[i], values[k % values.length]); });
+  return { ...p, notes };
+}
+
+export const chans = (p: Perf, from: number, to: number, values: number[], voice?: Voice): Perf =>
+  perOnset(p, from, to, values, voice, (n, v) => ({ ...n, chan: Math.max(0, Math.min(15, Math.round(v))) }));
+
+export const lens = (p: Perf, from: number, to: number, values: number[], voice?: Voice): Perf =>
+  perOnset(p, from, to, values, voice, (n, v) => ({ ...n, dur: Math.max(1, v) }));
+
+/**
+ * Each onset rebuilt on its lowest note: that note and one at each interval
+ * from it. A note the chord keeps (by its place from the bottom) keeps its
+ * loudness, length and channel; one it gains is like the top note it had.
+ */
+export function chords(p: Perf, from: number, to: number, values: number[][], voice?: Voice): Perf {
+  if (!(to > from) || !values.length) return p;
+  let next = 0;
+  for (const n of p.notes) if (n.id >= next) next = n.id + 1;
+  const gone = new Set<number>(), replaced = new Map<number, Note[]>();
+  onsetsIn(p, from, to, voice).forEach((o, k) => {
+    const had = o.map(i => p.notes[i]).sort((a, b) => a.pitch - b.pitch), low = had[0];
+    const want = [...new Set([low.pitch, ...values[k % values.length].map(iv => low.pitch + iv)])]
+      .filter(x => x >= 0 && x <= 127).sort((a, b) => a - b);
+    const made = want.map((pitch, j) => (j < had.length ? { ...had[j], pitch } : { ...had[had.length - 1], id: next++, pitch, at: low.at }));
+    o.forEach(i => gone.add(i));
+    replaced.set(o[0], made);
+  });
+  const notes: Note[] = [];
+  p.notes.forEach((n, i) => {
+    const made = replaced.get(i);
+    if (made) notes.push(...made);
+    else if (!gone.has(i)) notes.push(n);
+  });
+  // an onset's notes are within a few ms of each other: put them back in time order
+  notes.sort((a, b) => a.at - b.at);
   return { ...p, notes };
 }
 
@@ -325,14 +374,4 @@ export function clipOf(p: Perf, from: number, to: number, voice: Voice): Clip {
     .filter(s => s.end > from && s.at < to)
     .map(({ voice: _v, ...s }) => ({ ...s, bloom: own(s.bloom), at: Math.max(s.at, from) - from, end: Math.min(s.end, to) - from }));
   return { length: to - from, notes, passes, ...(blooms.length ? { blooms } : {}) };
-}
-
-/** A clip's onsets: the loudest velocity of each, and the gap from each to the next (the last to the clip's end) */
-export function clipPattern(c: Clip): { vels: number[]; gaps: number[] } {
-  const os = onsetsOf(c.notes);
-  const at = os.map(o => c.notes[o[0]].at);
-  return {
-    vels: os.map(o => Math.max(...o.map(i => c.notes[i].vel))),
-    gaps: at.map((t, i) => (i + 1 < at.length ? at[i + 1] : c.length) - t),
-  };
 }

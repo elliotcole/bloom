@@ -2,6 +2,9 @@
 // does, and at which level (passes, or the notes of note mode). The help and
 // the cue line are written from it.
 
+import { ROWS } from './rows';
+import type { RowKey } from './rows';
+
 /** What the keys work on (the page is one) */
 export interface Ed {
   play(runUp?: boolean): void;
@@ -27,12 +30,14 @@ export interface Ed {
   exportTake(): void;
   exportScore(): void;
   help(): void;
-  /** loudness or pace as a shape over the selection, or its velocities as a pattern, typed in */
-  shape(kind: 'loud' | 'pace' | 'vels'): void;
+  /** loudness or pace as a shape over the selection, typed in */
+  shape(kind: 'loud' | 'pace'): void;
+  /** a row of the selection (its pitches, times, velocities, channels, intervals or lengths) typed, beginning as it is */
+  typeRow(row: RowKey): void;
   copy(andCut: boolean): void;
   paste(): void;
-  /** the clipboard's velocities or timing alone, over the selection */
-  pasteOne(kind: 'vels' | 'gaps'): void;
+  /** one row of what was copied over the selection: asks which, by its key */
+  pasteRow(): void;
   run(): void;
   /** note mode, at the cursor pass's first onset */
   notes(): void;
@@ -43,9 +48,6 @@ export interface Ed {
   /** silence: the notes taken out, the time left */
   drop(): void;
   transpose(by: number): void;
-  /** the pitches, or the timing, typed */
-  typePitches(): void;
-  typeTimes(): void;
   /** Bloom's palette on the passes */
   verbs(): void;
 }
@@ -56,7 +58,7 @@ export interface Key {
   /** as `chordOf` spells it; several, if more than one key does it */
   chord: string[];
   does: string;
-  group: 'move' | 'select' | 'notes' | 'edit' | 'view' | 'file';
+  group: 'move' | 'select' | 'notes' | 'rows' | 'edit' | 'view' | 'file';
   /** the level it works at; absent, both */
   level?: Level;
   /** its words on the cue line, keys and all; absent, it isn't on it */
@@ -110,11 +112,13 @@ export const KEYS: Key[] = [
   { chord: ['d'], group: 'edit', cue: 'd silence', cueAt: 'note', does: 'silence: take the notes of the selection out and leave the time where it was', run: ed => ed.drop() },
   { chord: ['m'], group: 'edit', cue: 'm flag', cueAt: 'pass', does: 'a flag here, or its name changed. Playing: where it is now', run: ed => ed.flag() },
   { chord: ['M'], group: 'edit', does: 'take the flag here away', run: ed => ed.unflag() },
-  { chord: ['c'], group: 'edit', cue: 'c a v loud, pace, accents', cueAt: 'pass', does: 'loudness as a shape over the selection, in % (100 flat, 60 100 louder and louder, 60 100 80 up then down)', run: ed => ed.shape('loud') },
+  ...ROWS.map((r, i): Key => ({
+    chord: [r.chord], group: 'rows', ...(i === 0 ? { cue: 'p t v c 5 T rows' } : {}),
+    does: `the ${r.name} of the selection's onsets, typed: they begin as they are, and a shorter line goes over and over (${r.hint})`,
+    run: ed => ed.typeRow(r.key),
+  })),
+  { chord: ['l'], group: 'edit', cue: 'l a shape', cueAt: 'pass', does: 'loudness as a shape over the selection, in % (100 flat, 60 100 louder and louder, 60 100 80 up then down)', run: ed => ed.shape('loud') },
   { chord: ['a'], group: 'edit', does: 'pace as a shape, in % (100 as played, 100 150 faster and faster); what follows moves up or back', run: ed => ed.shape('pace') },
-  { chord: ['v'], group: 'edit', cue: 'v velocities', cueAt: 'note', does: 'velocities as a pattern over the onsets, over and over and on through the passes (100 60 80 60)', run: ed => ed.shape('vels') },
-  { chord: ['p'], group: 'edit', cue: 'p t pitches, times', cueAt: 'note', does: 'pitches for the onsets in turn, over and over (60 64 67, or C4 E4 G4); a chord moves whole, its lowest note to the pitch', run: ed => ed.typePitches() },
-  { chord: ['t'], group: 'edit', does: 'timing for the onsets in turn, in seconds as in Bloom (0.25 0.25 0.5), over and over; what follows moves up or back', run: ed => ed.typeTimes() },
   { chord: ['1'], group: 'edit', cue: '1 2 transpose', cueAt: 'note', does: 'down a semitone (as in Bloom); pressed again, the same edit goes further', run: ed => ed.transpose(-1) },
   { chord: ['2'], group: 'edit', does: 'up a semitone', run: ed => ed.transpose(1) },
   { chord: ['!'], group: 'edit', does: 'down an octave', run: ed => ed.transpose(-12) },
@@ -123,8 +127,7 @@ export const KEYS: Key[] = [
   { chord: ['⌘c'], group: 'edit', cue: '⌘c ⌘v copy, paste', cueAt: 'pass', does: 'copy the selection (or the pass under the cursor) of this voice', run: ed => ed.copy(false) },
   { chord: ['⌘x'], group: 'edit', does: 'copy it, then delete it', run: ed => ed.copy(true) },
   { chord: ['⌘v'], group: 'edit', does: 'put what was copied in before the cursor; with a selection, in its place', run: ed => ed.paste() },
-  { chord: ['V'], group: 'edit', does: 'the velocities of what was copied, over the selection', run: ed => ed.pasteOne('vels') },
-  { chord: ['T'], group: 'edit', does: 'the timing of what was copied (its gaps), over the selection; what follows moves up or back', run: ed => ed.pasteOne('gaps') },
+  { chord: ['⌘⇧v'], group: 'edit', does: 'one row of what was copied over the selection, over and over: then its key, p t v c 5 or T', run: ed => ed.pasteRow() },
   { chord: ['⌘z'], group: 'edit', cue: '⌘z undo', does: 'undo', run: ed => ed.undo() },
   { chord: ['⌘⇧z'], group: 'edit', does: 'redo', run: ed => ed.redo() },
 
@@ -170,7 +173,7 @@ export function shown(chord: string): string {
   return NAMES.reduce((s, [a, b]) => s.replace(a, b), chord);
 }
 
-const GROUPS: [Key['group'], string][] = [['move', 'moving'], ['select', 'selecting'], ['notes', 'notes'], ['edit', 'editing'], ['view', 'the view'], ['file', 'files']];
+const GROUPS: [Key['group'], string][] = [['move', 'moving'], ['select', 'selecting'], ['notes', 'notes'], ['rows', 'the rows, as Bloom\'s lists'], ['edit', 'editing'], ['view', 'the view'], ['file', 'files']];
 
 /** The guide's section on the editor (the same guide the bloom's ? links to) */
 export const GUIDE_URL = 'https://github.com/elliotcole/bloom/blob/main/web/GUIDE.md#the-editor-editor';

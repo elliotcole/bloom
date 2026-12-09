@@ -5,7 +5,8 @@ import { take } from './fixture';
 import { Edit, apply, joined, liftTake } from '../perf';
 import type { Op, Perf } from '../perf';
 import { nextOnset, onsetBefore, passEndOnset, onsetFrom, onsetMembers, onsetOf, placeInPass, prevOnset } from '../notes';
-import { nowOf, numbers, pitchOf, pitchesOf } from '../typed';
+import { numbers, pitchOf, pitchesOf } from '../typed';
+import { ROWS, rowOf, rowValues } from '../rows';
 import { onsetsIn } from '../ops';
 import { spellOctave } from '../../lib/numbers';
 
@@ -111,7 +112,9 @@ describe('pitch', () => {
   });
   it('what a stretch has now, written as it would be typed', () => {
     const os = onsetsIn(chord, 7, 1007);
-    expect(nowOf(chord, os, 1007)).toEqual({ pitches: 'C4 B3 G4 C5', vels: '80 81 82 83', gaps: '0.25 0.25 0.25 0.247' });
+    const row = (k: Parameters<typeof rowOf>[0]) => rowOf(k).write(rowValues(rowOf(k), chord.notes, os, 1007));
+    expect([row('pitch'), row('vel'), row('time')]).toEqual(['C4 B3 G4 C5', '80 81 82 83', '0.25 0.25 0.25 0.247']);
+    expect(ROWS.length).toBe(6);
   });
 });
 

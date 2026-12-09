@@ -1,11 +1,8 @@
-// What's typed at the editor's prompts, read; and what a stretch has now,
-// written the same way to begin the prompt with.
+// What's typed at the editor's prompts, read (the rows themselves: rows.ts).
 
-import { spellOctave } from '../lib/numbers';
-import type { Perf } from './perf';
 
-/** Onsets a prompt starts with as they are, at most */
-export const PREFILL_MAX = 16;
+/** Onsets a prompt starts with as they are, at most (past this, the line last typed) */
+export const PREFILL_MAX = 5000;
 
 /** Numbers typed with spaces or commas between; null if any isn't one */
 export function numbers(text: string): number[] | null {
@@ -29,14 +26,4 @@ export function pitchOf(text: string): number | null {
 export function pitchesOf(text: string): number[] | null {
   const xs = text.split(/[\s,]+/).filter(Boolean).map(pitchOf);
   return xs.length && xs.every(x => x !== null) ? xs as number[] : null;
-}
-
-/** Onsets as they are now (indices into p.notes, from onsetsIn), for a prompt: each one's lowest pitch, loudest velocity, gap to the next (s) */
-export function nowOf(p: Perf, os: number[][], to: number): { pitches: string; vels: string; gaps: string } {
-  const at = os.map(o => p.notes[o[0]].at);
-  return {
-    pitches: os.map(o => spellOctave(Math.min(...o.map(i => p.notes[i].pitch)))).join(' '),
-    vels: os.map(o => Math.max(...o.map(i => p.notes[i].vel))).join(' '),
-    gaps: at.map((t, k) => String(Math.round((k + 1 < at.length ? at[k + 1] : to) - t) / 1000)).join(' '),
-  };
 }
