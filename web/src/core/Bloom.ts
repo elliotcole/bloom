@@ -20,7 +20,7 @@ import {
 } from '../lib/numbers';
 import type { Scale } from '../lib/scales';
 import { bakePattern } from '../lib/patterns';
-import { WILD_KEYS, basisOf, pickWild, realign } from './wild';
+import { WILD_KEYS, basisOf, isGroup, pickWild, realign } from './wild';
 import type { Wild, WildKey, WildList } from './wild';
 import {
   SCALES, mostSimilarTo, slantMatch, fitByDirection, scaleTranspose,
@@ -3104,7 +3104,7 @@ export class Bloom {
     const out: Partial<Record<WildKey, WildList>> = {};
     for (const k of WILD_KEYS) {
       const spec = this.wildOf(k);
-      if (spec) out[k] = { spec: spec.map(w => (w && w !== '*' ? { ...w } : w)), basis: basisOf(this.wildSource(k)) };
+      if (spec) out[k] = { spec: spec.map(w => (w && w !== '*' ? JSON.parse(JSON.stringify(w)) as Wild : w)), basis: basisOf(this.wildSource(k)) };
     }
     return out;
   }
@@ -3123,6 +3123,13 @@ export class Bloom {
     const spec = this.wildOf(k);
     const w = spec?.[((tick % list.length) + list.length) % list.length];
     return w ? pickWild(k, w, tick, this.fixedOf(k, spec!)) : v;
+  }
+
+  /** The channels a note at `tick` sounds on: one, or a group's every one */
+  chansAt(tick: number): number[] {
+    const spec = this.wildOf('chan'), n = this.chans.length;
+    const w = spec?.[((tick % n) + n) % n];
+    return isGroup(w) ? w.all : [this.valueAt('chan', tick)];
   }
 
   /** The note at `index` as it sounds at `tick`, a wildcard picked from the scale */
@@ -3147,6 +3154,14 @@ export class Bloom {
    * `at` from the note's onset. `rests` keeps silent steps (vel 0), for bake.
    */
   soundsAt(index: number, tick = index, legato = this.legato, sustain = this.sustain, rests = false): Sound[] {
+    const out = this.soundsOnOne(index, tick, legato, sustain, rests);
+    // a group of channels: each sound on every one of them
+    const more = this.chansAt(tick).slice(1);
+    return more.length ? out.flatMap(s => [s, ...more.map(chan => ({ ...s, chan }))]) : out;
+  }
+
+  /** soundsAt on the first channel of the place */
+  private soundsOnOne(index: number, tick: number, legato: number, sustain: number | null, rests: boolean): Sound[] {
     const noteVal = this.noteAt(index, tick);
     const notes = Array.isArray(noteVal) ? flatNotes(noteVal as NoteArray) as number[] : [noteVal as number];
     const vel = accented(this.valueAt('vel', tick), this.accents.length ? this.valueAt('accent', tick) : 1);

@@ -23,7 +23,7 @@ import { formatFigures, parseFigures, FIGURE_TIMES } from '../lib/figures';
 import type { FigureTime, Figure } from '../lib/figures';
 import type { TyperField } from './listTyper';
 import { formatNoteVal, parseFloatList, parseNoteScalar, parseNoteToken, tokenizeNotes } from './bloomEditor';
-import { readWild, wildText } from '../core/wild';
+import { groupWords, readWild, wildText } from '../core/wild';
 import type { WildKey } from '../core/wild';
 import { spellOctave } from '../lib/numbers';
 import { playOnce, isLooping, updateLooper, isPulsing, updatePulsar, isGardenLooping, isGardenPulsing, beatsToMs, parkLooper, unparkLooper, setParkedBloom, isParkedLooping, stopParked, startParkedInStep, nextMeeting, } from '../audio/scheduler';
@@ -109,7 +109,7 @@ function listAsText(b: Bloom, m: ListMode): { text: string; set: (text: string) 
     case 'chan': return {
       text: wildText(b.chans, b.wildOf('chan'), String),
       set: t => {
-        const r = readWild('chan', words(t), oneInt(0, 15, 'channel'), intIn(0, 15));
+        const r = readWild('chan', groupWords(t), oneInt(0, 15, 'channel'), intIn(0, 15));
         if (typeof r === 'string') return r;
         b.chans = r.values; b.setWild('chan', r.spec);
         return null;

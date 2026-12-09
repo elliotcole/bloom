@@ -14,12 +14,19 @@
 // tick again (the sound, the picture) gets the same value. The salt changes
 // each time something starts playing, so every pass and every playing differs.
 // What was picked is what went out: a take keeps it as played.
+//
+// The channels take one more kind of entry beside the wildcards, a group,
+// `(0 1)`: each note at that place sounds on every channel of it. It rides
+// its place the same way, and holds its first channel in the list.
 
 export type WildKey = 'notes' | 'vel' | 'chan' | 'accent';
 export const WILD_KEYS: WildKey[] = ['notes', 'vel', 'chan', 'accent'];
 
-/** A range to pick within, or `*`: within what the list's fixed values use */
-export type Wild = { lo: number; hi: number } | '*';
+/** A range to pick within, or `*`: within what the list's fixed values use; or (channels) a group, sounding on all of them */
+export type Wild = { lo: number; hi: number } | '*' | { all: number[] };
+
+/** A group of channels, `(0 1)`, rather than something picked */
+export const isGroup = (w: Wild | null | undefined): w is { all: number[] } => !!w && typeof w === 'object' && 'all' in w;
 /** A list's wildcards, one place per value (null: fixed), and the list they were lined up with */
 export interface WildList { spec: (Wild | null)[]; basis: string[] }
 
@@ -52,6 +59,7 @@ export function realign(k: WildKey, wl: WildList, list: unknown[]): WildList | n
       if (c === B[j] || w === '*') { spec[j] = w; return; }
       const was = Number(B[j]), now = Number(list[j]);
       if (!Number.isFinite(was) || !Number.isFinite(now)) return;
+      if (isGroup(w)) { spec[j] = { all: [...new Set(w.all.map(x => clamp(k, Math.round(x + now - was))))] }; return; }
       spec[j] = RATIO[k] && was > 0
         ? { lo: r2(clamp(k, w.lo * now / was)), hi: r2(clamp(k, w.hi * now / was)) }
         : { lo: clamp(k, Math.round(w.lo + now - was)), hi: clamp(k, Math.round(w.hi + now - was)) };
@@ -109,6 +117,7 @@ const STAR_DEFAULT: Record<WildKey, [number, number]> = { notes: [48, 72], vel: 
  * `inScale`: for the pitches, whether a key is in the scale.
  */
 export function pickWild(k: WildKey, w: Wild, tick: number, fixed: number[], inScale?: (p: number) => boolean): number {
+  if (isGroup(w)) return w.all[0];
   const u = chance(k, tick);
   const live = k === 'vel' ? fixed.filter(v => v > 0) : fixed;
   if (k === 'chan' && w === '*') {
@@ -132,12 +141,17 @@ export function pickWild(k: WildKey, w: Wild, tick: number, fixed: number[], inS
 
 /** A wildcard as typed: `*`, `30-60` (pitches by name or number: `C4-G4`) */
 export function formatWild(w: Wild, fmt: (x: number) => string = String): string {
-  return w === '*' ? '*' : `${fmt(w.lo)}-${fmt(w.hi)}`;
+  return w === '*' ? '*' : isGroup(w) ? `(${w.all.map(fmt).join(' ')})` : `${fmt(w.lo)}-${fmt(w.hi)}`;
 }
 
 /** A typed token as a wildcard: `*`, or two values joined by `-` (`parse` reads each end, null when it can't); null when it isn't one */
 export function parseWild(token: string, parse: (s: string) => number | null): Wild | null {
   if (token === '*') return '*';
+  const g = token.match(/^\((.*)\)$/);
+  if (g) {
+    const all = g[1].split(/[\s,]+/).filter(Boolean).map(parse);
+    return all.length && all.every(x => x !== null) ? { all: [...new Set(all as number[])] } : null;
+  }
   for (let i = 1; i < token.length - 1; i++) {
     if (token[i] !== '-') continue;
     const lo = parse(token.slice(0, i)), hi = parse(token.slice(i + 1));
@@ -148,8 +162,9 @@ export function parseWild(token: string, parse: (s: string) => number | null): W
 
 /** Where a wildcard sits in its list: the middle of its range; `*` the middle of what the fixed values use */
 export function anchorOf(k: WildKey, w: Wild, fixed: number[]): number {
+  if (isGroup(w)) return w.all[0];
   const live = k === 'vel' ? fixed.filter(v => v > 0) : fixed;
-  const [lo, hi] = w === '*' ? (live.length ? [Math.min(...live), Math.max(...live)] : STAR_DEFAULT[k]) : [w.lo, w.hi];
+  const [lo, hi] = w === '*' ? (live.length ? [Math.min(...live), Math.max(...live)] : STAR_DEFAULT[k]) : [(w as { lo: number }).lo, (w as { hi: number }).hi];
   return RATIO[k] ? r2(Math.sqrt(lo * hi)) : Math.round((lo + hi) / 2);
 }
 
@@ -167,6 +182,8 @@ export function readWild<T>(k: WildKey, tokens: string[], one: (t: string) => T 
   { values: (T | number)[]; spec: (Wild | null)[] } | string {
   if (!tokens.length) return 'type at least one value';
   const spec = tokens.map(t => parseWild(t, end));
+  const bad = tokens.find((t, i) => /^\(/.test(t) && (!spec[i] || k !== 'chan'));
+  if (bad !== undefined) return k === 'chan' ? `"${bad}" isn't a group of channels: (0 1)` : `a group, ${bad}, is for the channels`;
   const got: (T | null)[] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (spec[i]) { got.push(null); continue; }
@@ -177,3 +194,6 @@ export function readWild<T>(k: WildKey, tokens: string[], one: (t: string) => T 
   const fixed = got.flatMap(v => (v === null ? [] : Array.isArray(v) ? v.flat(Infinity) as number[] : [v as unknown as number]));
   return { values: got.map((v, i) => (spec[i] ? anchorOf(k, spec[i]!, fixed) : v!)), spec };
 }
+
+/** Words of a typed list, a group in parentheses one word: `0 (0 1) 3` */
+export const groupWords = (t: string): string[] => t.match(/\([^)]*\)|[^\s()]+/g) ?? [];

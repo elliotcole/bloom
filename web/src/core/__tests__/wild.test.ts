@@ -1,7 +1,7 @@
 // Wildcards: list entries picked afresh each time round (core/wild.ts)
 import { describe, expect, it } from 'vitest';
 import { Bloom } from '../Bloom';
-import { readWild, reseedWild, parseWild, realign } from '../wild';
+import { groupWords, readWild, reseedWild, parseWild, realign } from '../wild';
 import type { Wild } from '../wild';
 import { bloomFromJSON, bloomToJSON } from '../../io/garden-io';
 import { playedView, NO_SHIFT } from '../../audio/playhead';
@@ -138,5 +138,27 @@ describe('wildcards', () => {
   it('realign: a changed value in place moves its range; accents by ratio', () => {
     const w: Wild = { lo: 0.5, hi: 1 };
     expect(realign('accent', { spec: [w], basis: ['0.71'] }, [1.42])?.spec).toEqual([{ lo: 1, hi: 2 }]);
+  });
+
+  it('a group of channels, (0 1): each sound on each, riding its place like a wildcard', () => {
+    const b = new Bloom([60, 62, 64]);
+    b.timeIntervals = [0.5]; b.velocities = [80];
+    const r = readWild('chan', groupWords('2 (0 1) 3'), oneInt, int);
+    if (typeof r === 'string') throw new Error(r);
+    expect(r).toEqual({ values: [2, 0, 3], spec: [null, { all: [0, 1] }, null] });
+    b.chans = r.values; b.setWild('chan', r.spec);
+    expect(b.soundsAt(0, 0).map(s => s.chan)).toEqual([2]);
+    expect(b.soundsAt(1, 1).map(s => [s.chan, s.notes[0]])).toEqual([[0, 62], [1, 62]]);
+    expect(b.chansAt(4)).toEqual([0, 1]);
+    expect(chitLabelsOf(b, 'chan')).toEqual(['2', '(0 1)', '3']);
+    // turned with the list, moved by a nudge, kept by a copy and a save
+    b.patternList('chan', 'rotate>');
+    expect(b.wildOf('chan')![b.chans.indexOf(0)]).toEqual({ all: [0, 1] });
+    expect(bloomFromJSON(JSON.parse(JSON.stringify(bloomToJSON(b)))).wildOf('chan')).toEqual(b.wildOf('chan'));
+    const c = b.clone(); c.chans = c.chans.map(x => (x === 0 ? 4 : x));
+    expect(c.wildOf('chan')![c.chans.indexOf(4)]).toEqual({ all: [4, 5] });
+    // only the channels take one
+    expect(readWild('vel', groupWords('80 (60 70)'), oneInt, int)).toMatch(/for the channels/);
+    expect(readWild('chan', groupWords('(0 x)'), oneInt, int)).toMatch(/isn't a group/);
   });
 });
